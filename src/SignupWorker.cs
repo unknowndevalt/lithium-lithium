@@ -1,9 +1,6 @@
-using System.Text.Json;
-
 /// <summary>
 /// 네이티브 Chrome으로 Roblox 가입을 처리.
-/// CDP 없음 — JS 실행은 주소창 javascript: 프로토콜 사용.
-/// 입력은 SendInput, 드롭다운은 Tab+방향키.
+/// JS 실행 없음 — 순수 Tab/방향키/SendInput/마우스 클릭만 사용.
 /// </summary>
 internal sealed class SignupWorker {
     readonly NativeChrome chrome = new();
@@ -20,10 +17,10 @@ internal sealed class SignupWorker {
 
             log("Chrome 창 대기...");
             if (!await chrome.WaitForWindow(30)) { log("Chrome 창을 찾지 못했습니다."); return false; }
-            await Task.Delay(2000);
+            await Task.Delay(3000);
             chrome.Activate();
 
-            // 페이지 로딩 대기
+            // 페이지 로딩 대기 — 타이틀로 확인
             log("페이지 로딩 대기...");
             for (int i = 0; i < 30; i++) {
                 if (Cancelled()) return false;
@@ -33,140 +30,118 @@ internal sealed class SignupWorker {
                 if (i == 29) { log("페이지 로딩 실패"); return false; }
             }
             await Task.Delay(2000);
+            chrome.Activate();
 
-            // 생년월일 — JS로 직접 설정 (드롭다운 조작보다 안정적)
+            // === 생년월일 입력 (Tab으로 이동, 방향키로 선택) ===
             log("생년월일 입력...");
             var parts = birthday.Split('-');
-            var year = parts[0];
-            var months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".Split(' ');
-            var month = months[int.Parse(parts[1]) - 1];
-            var day = parts[2];
+            int yearVal = int.Parse(parts[0]);
+            int monthVal = int.Parse(parts[1]);
+            int dayVal = int.Parse(parts[2]);
 
-            await chrome.ExecJS($@"
-                const set=(id,v)=>{{const el=document.getElementById(id);
-                    if(!el)return;
-                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,v);
-                    el.dispatchEvent(new Event('input',{{bubbles:true}}));
-                    el.dispatchEvent(new Event('change',{{bubbles:true}}));
-                }};
-                set('YearDropdown','{year}');
-                set('MonthDropdown','{month}');
-                set('DayDropdown','{day}');
-            ");
+            // 페이지에서 첫 번째 포커스 가능한 요소로 — Tab으로 년 드롭다운까지 이동
+            // Roblox 가입 페이지: 년 드롭다운이 첫 번째 인터랙티브 요소
+            // 페이지 body를 클릭해서 포커스 잡기
+            var bounds = chrome.GetWindowBounds();
+            int centerX = (bounds.Left + bounds.Right) / 2;
+            int centerY = (bounds.Top + bounds.Bottom) / 2;
+
+            // 년 드롭다운 클릭 (대략적 위치 — 로블록스 가입 폼 중앙 상단)
+            // 먼저 body 아무데나 클릭해서 포커스
+            await chrome.ClickAt(centerX, bounds.Top + 300);
+            await Task.Delay(300);
+
+            // Tab으로 년 드롭다운으로 이동
+            chrome.PressTab();
+            await Task.Delay(200);
+
+            // 년 선택 — 드롭다운 열고 타이핑으로 선택
+            chrome.PressKey(0x0D); // Enter로 드롭다운 열기
+            await Task.Delay(300);
+            // 현재 년도(2021)에서 타겟까지 아래로 이동
+            int currentYear = DateTime.Now.Year;
+            // 드롭다운은 위에서 아래로 최신→오래된 순서. 첫 항목은 빈칸, 그 다음이 현재-5년정도
+            // 타이핑으로 선택이 가장 안정적
+            await chrome.TypeText(yearVal.ToString(), 50);
+            await Task.Delay(200);
+            chrome.PressKey(0x0D); // Enter로 확정
+            await Task.Delay(500);
+
+            // 월 — Tab으로 이동
+            chrome.PressTab();
+            await Task.Delay(200);
+            chrome.PressKey(0x0D);
+            await Task.Delay(300);
+            // 월 이름으로 타이핑 (한국어 로블록스에서 "1월", "2월" 등)
+            var monthNames = new[] { "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" };
+            await chrome.TypeText(monthNames[monthVal], 50);
+            await Task.Delay(200);
+            chrome.PressKey(0x0D);
+            await Task.Delay(500);
+
+            // 일 — Tab으로 이동
+            chrome.PressTab();
+            await Task.Delay(200);
+            chrome.PressKey(0x0D);
+            await Task.Delay(300);
+            await chrome.TypeText(dayVal.ToString(), 50);
+            await Task.Delay(200);
+            chrome.PressKey(0x0D);
+            await Task.Delay(500);
+
+            // === 사용자 이름 ===
+            log($"사용자 이름: {username}");
+            // Tab으로 사용자 이름 필드로 이동
+            chrome.PressTab();
+            await Task.Delay(200);
+            await chrome.TypeText(username, 60);
+            await Task.Delay(500);
+
+            // === 비밀번호 ===
+            log("비밀번호 입력...");
+            chrome.PressTab();
+            await Task.Delay(200);
+            await chrome.TypeText(password, 60);
             await Task.Delay(800);
 
-            // 사용자 이름 — JS로 포커스 후 SendInput 타이핑
-            log($"사용자 이름: {username}");
-            await chrome.ExecJS("document.getElementById('signup-username')?.focus()");
+            // === 가입 버튼 ===
+            // Tab으로 성별 건너뛰고 가입 버튼까지
+            log("가입 버튼으로 이동...");
+            chrome.PressTab(); await Task.Delay(100); // 성별 남
+            chrome.PressTab(); await Task.Delay(100); // 성별 여
+            chrome.PressTab(); await Task.Delay(100); // 가입 버튼
             await Task.Delay(300);
-            await chrome.TypeText(username, 70);
-            await Task.Delay(500);
 
-            // 비밀번호
-            log("비밀번호 입력...");
-            // Tab으로 비밀번호 필드로 이동하거나 JS로 포커스
-            await chrome.ExecJS("document.getElementById('signup-password')?.focus()");
-            await Task.Delay(300);
-            await chrome.TypeText(password, 70);
-            await Task.Delay(500);
-
-            // 입력 확인
-            log("입력값 확인...");
-            var checkResult = await chrome.RunJS(
-                "document.getElementById('signup-username')?.value?.length+','+document.getElementById('signup-password')?.value?.length");
-            log($"확인 결과: {checkResult}");
-
-            // 닉네임 에러 체크
-            await Task.Delay(1000);
-            var hasError = await chrome.RunJS(
-                "document.body.innerText.includes('부적절')||document.body.innerText.includes('이미 사용')");
-            if (hasError == "true") {
-                log("닉네임 거부됨 — 여기서 중단. 다른 이름으로 다시 시도하세요.");
-                return false;
-            }
-
-            // 가입 버튼 클릭 — JS로
             log("가입 버튼 클릭...");
-            await chrome.ExecJS("document.getElementById('signup-button')?.click()");
-            await Task.Delay(2000);
+            chrome.PressKey(0x0D); // Enter
+            await Task.Delay(3000);
 
-            // 약관 대기 및 처리
-            log("약관 대기...");
-            for (int w = 0; w < 30; w++) {
-                if (Cancelled()) return false;
-                await Task.Delay(1500);
-
-                // 가입 완료 확인
-                var title = chrome.GetCurrentTitle();
-                if (!title.ToLower().Contains("roblox") || title.Contains("Home")) {
-                    log("✓ 가입 성공!");
-                    return true;
-                }
-
-                // 약관 처리
-                var bodyCheck = await chrome.RunJS("document.body.innerText.replace(/\\s/g,'').includes('동의필요')");
-                if (bodyCheck == "true") {
-                    log("약관 동의 처리...");
-                    await chrome.ExecJS(@"
-                        (()=>{
-                            const boxes=[...document.querySelectorAll('input[type=checkbox],[role=checkbox]')]
-                                .filter(e=>!e.querySelector('input'));
-                            if(boxes.length>=6){
-                                for(let j=1;j<=4;j++){
-                                    const box=boxes[j];
-                                    const checked=box.matches('input')?box.checked:box.getAttribute('aria-checked')==='true';
-                                    if(!checked)box.click();
-                                }
-                            }
-                        })()
-                    ");
-                    await Task.Delay(1500);
-
-                    // 동의 버튼 클릭
-                    await chrome.ExecJS(@"
-                        (()=>{
-                            const clean=s=>s.replace(/[\s.。]/g,'');
-                            const agree=[...document.querySelectorAll('button,[role=button]')]
-                                .find(e=>clean(e.innerText)==='동의');
-                            if(agree&&!agree.disabled)agree.click();
-                        })()
-                    ");
-                    log("약관 완료.");
-                    await Task.Delay(2000);
-                    break;
-                }
-            }
-
-            // 캡차 대기 — 사용자가 직접 풀기
-            log("캡차 / 완료 대기...");
-            for (int w = 0; w < 180; w++) { // 6분 대기
+            // === 약관 대기 ===
+            // 약관 창이 뜨면 Tab으로 체크박스 이동해서 Space로 체크
+            log("약관 / 캡차 대기...");
+            bool consentDone = false;
+            for (int w = 0; w < 120; w++) { // 4분 대기
                 if (Cancelled()) return false;
                 await Task.Delay(2000);
-
                 if (!chrome.IsAlive) { log("Chrome이 닫혔습니다."); return false; }
 
-                // URL 변경으로 가입 완료 감지
-                var urlCheck = await chrome.RunJS("!location.pathname.toLowerCase().includes('createaccount')");
-                if (urlCheck == "true") {
+                var title = chrome.GetCurrentTitle();
+
+                // 가입 완료 감지 — 타이틀이 바뀜
+                if (title.Contains("Home") || title.Contains("홈") ||
+                    (!title.Contains("Create") && !title.Contains("가입") && title.Contains("Roblox") && title.Length > 10)) {
                     log("✓ 가입 성공!");
                     return true;
                 }
 
-                // 캡차 감지
-                var captchaCheck = await chrome.RunJS(@"
-                    document.body.innerText.includes('자동 프로그램')||
-                    document.body.innerText.includes('길게 누르')||
-                    document.body.innerText.includes('Press and Hold')");
-                if (captchaCheck == "true") {
-                    if (w == 0 || w % 15 == 0) {
-                        log("⚠ 캡차가 떴습니다! Chrome 창에서 직접 풀어주세요!");
-                        System.Media.SystemSounds.Exclamation.Play();
-                    }
-                    continue;
+                // 캡차 알림 (사용자가 직접 화면을 보고 풀어야 함)
+                if (!consentDone && w > 0 && w % 15 == 0) {
+                    log("⚠ 약관이나 캡차가 떴을 수 있습니다. Chrome 창을 확인해주세요!");
+                    System.Media.SystemSounds.Exclamation.Play();
                 }
             }
 
-            log("시간 초과.");
+            log("시간 초과. Chrome 창에서 결과를 확인하세요.");
             return false;
         } catch (OperationCanceledException) {
             log("중지됨.");
