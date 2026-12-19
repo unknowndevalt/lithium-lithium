@@ -9,11 +9,9 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <SelfContained>false</SelfContained>
     <DebugType>none</DebugType>
-    <Version>1.10.1</Version>
+    <Version>2.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <PackageReference Include="PuppeteerSharp" Version="26.3.0" />
-    <EmbeddedResource Include="fill.js;submit.js;type.js" />
   </ItemGroup>
 </Project>
