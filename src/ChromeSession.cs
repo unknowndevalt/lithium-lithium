@@ -79,18 +79,18 @@ internal sealed class ChromeSession : IAsyncDisposable {
         foreach (var (id, value) in dropdowns) {
             if (Cancelled()) throw new OperationCanceledException();
             await tab.SelectAsync("#" + id, value);
-            await tab.EvaluateExpressionAsync($@"(()=>{{
-                const el=document.getElementById('{id}');
-                el.dispatchEvent(new Event('input',{{bubbles:true}}));
-                el.dispatchEvent(new Event('change',{{bubbles:true}}));
-            }})()");
+            await tab.EvaluateExpressionAsync(@"(()=>{
+                const el=document.getElementById(" + JsonSerializer.Serialize(id) + @");
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+                el.dispatchEvent(new Event('change',{bubbles:true}));
+            })()");
             await Task.Delay(Random.Shared.Next(400, 800));
         }
     }
 
     public async Task TypeField(string id, string text) {
         if (Cancelled()) throw new OperationCanceledException();
-        await tab.EvaluateExpressionAsync($"document.getElementById('{id}')?.focus()");
+        await tab.EvaluateExpressionAsync("document.getElementById(" + JsonSerializer.Serialize(id) + ")?.focus()");
         await Task.Delay(100);
 
         int rate = Random.Shared.Next(250, 351);
@@ -102,18 +102,18 @@ internal sealed class ChromeSession : IAsyncDisposable {
 
             var ch = text[i].ToString();
             var args = JsonSerializer.Serialize(new[] { id, text[..i], ch, i == text.Length - 1 ? "true" : "false" });
-            var result = await Eval($@"(()=>{{
-                const [id,prefix,ch,last]=JSON.parse('{args.Replace("'","\\'")}');
+            var result = await Eval(@"(()=>{
+                const [id,prefix,ch,last]=JSON.parse(" + JsonSerializer.Serialize(args) + @");
                 const expected=id==='signup-password'?'password':'text';
                 const el=document.getElementById(id);
                 if(!el||el.type!==expected||el.disabled||el.readOnly)return 'wait';
                 if(el.value!==prefix)return el.value===prefix+ch?'ok':'changed';
                 const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
                 set.call(el,prefix+ch);
-                el.dispatchEvent(new InputEvent('input',{{bubbles:true,data:ch,inputType:'insertText'}}));
-                if(last==='true'){{el.dispatchEvent(new Event('change',{{bubbles:true}}));el.blur();}}
+                el.dispatchEvent(new InputEvent('input',{bubbles:true,data:ch,inputType:'insertText'}));
+                if(last==='true'){el.dispatchEvent(new Event('change',{bubbles:true}));el.blur();}
                 return el.value===prefix+ch?'ok':'wait';
-            }})()");
+            })()");
             var state = JsonSerializer.Deserialize<string>(result);
             if (state == "ok") continue;
             if (state == "wait") { i--; await Task.Delay(300); continue; }
@@ -173,7 +173,7 @@ internal sealed class ChromeSession : IAsyncDisposable {
             if(el) return el.getAttribute('data-public-key')||el.getAttribute('data-pkey');
             const scripts=[...document.querySelectorAll('script')];
             for(const s of scripts){
-                const m=s.textContent.match(/publicKey['":\s]*['""]([\w-]+)/);
+                const m=s.textContent.match(/publicKey[\x27\x22:\s]*[\x27\x22]([\w-]+)/);
                 if(m)return m[1];
             }
             const iframes=[...document.querySelectorAll('iframe[src*=arkoselabs],iframe[src*=funcaptcha]')];
@@ -187,16 +187,15 @@ internal sealed class ChromeSession : IAsyncDisposable {
     }
 
     public async Task InjectArkoseToken(string token) {
-        await tab.EvaluateExpressionAsync($@"(()=>{{
-            const callbacks=window.__arkoseCallback||window.ArkoseEnforcement?.callback;
-            if(typeof callbacks==='function')callbacks({{token:'{token.Replace("'","\\'")}'}});
-            const inputs=document.querySelectorAll('input[name=fc-token],input[id*=captcha],input[name*=captcha]');
-            inputs.forEach(el=>{{
-                el.value='{token.Replace("'","\\'")}';
-                el.dispatchEvent(new Event('change',{{bubbles:true}}));
-            }});
+        var safeToken = JsonSerializer.Serialize(token);
+        await tab.EvaluateExpressionAsync(@"(()=>{
+            const t=" + safeToken + @";
+            const cb=window.__arkoseCallback||window.ArkoseEnforcement?.callback;
+            if(typeof cb==='function')cb({token:t});
+            document.querySelectorAll('input[name=fc-token],input[id*=captcha],input[name*=captcha]')
+                .forEach(el=>{el.value=t;el.dispatchEvent(new Event('change',{bubbles:true}));});
             document.querySelectorAll('iframe[src*=arkoselabs],iframe[src*=funcaptcha]').forEach(f=>f.remove());
-        }})()");
+        })()");
     }
 
     public async Task<bool> IsOnSignupPage() {
