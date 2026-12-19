@@ -93,25 +93,63 @@ internal sealed class ChromeSession : IAsyncDisposable {
         tab.Close += (_, _) => Closed?.Invoke();
     }
 
-    /// <summary>CDP 연결 해제 — 브라우저는 그대로 열려있음</summary>
-    public async Task Disconnect() {
-        if (browser != null) {
-            try { browser.Disconnect(); } catch {}
+    /// <summary>Chrome을 디버깅 포트 없이 재시작 — 캡차 풀이용 클린 모드</summary>
+    public async Task RestartClean() {
+        // CDP 끊기 + Chrome 종료
+        if (browser != null) { try { browser.Disconnect(); } catch {} }
+        tab = null; browser = null;
+        if (chromeProcess is { HasExited: false }) {
+            try { chromeProcess.Kill(true); } catch {}
+            await Task.Delay(1000);
         }
-        tab = null;
-        browser = null;
+        chromeProcess = null;
+
+        // 디버깅 포트 없이 순수 Chrome으로 재실행
+        chromeProcess = Process.Start(new ProcessStartInfo {
+            FileName = FindChrome(),
+            Arguments = string.Join(" ", new[] {
+                $"--user-data-dir=\"{profileDir}\"",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--lang=ko-KR",
+                "--restore-last-session",
+                "--window-size=1280,800"
+            }),
+            UseShellExecute = false
+        });
     }
 
-    /// <summary>CDP 재연결 — 브라우저가 살아있으면 다시 연결</summary>
-    public async Task Reconnect() {
-        if (Connected) return;
-        // 포트 열려있는지 확인
-        for (int i = 0; i < 20; i++) {
+    /// <summary>클린 Chrome을 죽이고 디버깅 포트 붙여서 재시작</summary>
+    public async Task RestartWithDebug() {
+        if (chromeProcess is { HasExited: false }) {
+            try { chromeProcess.Kill(true); } catch {}
+            await Task.Delay(1000);
+        }
+        chromeProcess = null;
+        tab = null; browser = null;
+
+        debugPort = FindFreePort();
+        chromeProcess = Process.Start(new ProcessStartInfo {
+            FileName = FindChrome(),
+            Arguments = string.Join(" ", new[] {
+                $"--remote-debugging-port={debugPort}",
+                $"--user-data-dir=\"{profileDir}\"",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--lang=ko-KR",
+                "--restore-last-session",
+                "--window-size=1280,800"
+            }),
+            UseShellExecute = false
+        });
+
+        for (int i = 0; i < 60; i++) {
+            await Task.Delay(500);
             try {
                 using var tcp = new TcpClient();
                 await tcp.ConnectAsync(System.Net.IPAddress.Loopback, debugPort);
                 break;
-            } catch { await Task.Delay(500); }
+            } catch { if (i >= 59) throw new TimeoutException("Chrome 재연결 실패"); }
         }
         await Connect();
     }

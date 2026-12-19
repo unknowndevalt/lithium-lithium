@@ -199,28 +199,33 @@ internal partial class Signup : Form {
                     await chrome.InjectArkoseToken(token);
                     await Task.Delay(3000);
                 } else {
-                    // CDP 끊고 수동 풀이 대기
-                    Log(id,"⚠ 캡차 감지 — CDP 연결 해제. Chrome 창에서 직접 캡차를 풀어주세요!");
-                    BeginInvoke(()=>status.Text=$"#{id} 캡차 대기 중 — Chrome 창에서 직접 풀어주세요!");
+                    // Chrome 완전 재시작 (디버깅 포트 없이) → 캡차 풀이 → 다시 디버깅 모드
+                    Log(id,"⚠ 캡차 감지 — Chrome을 클린 모드로 재시작합니다.");
+                    Log(id,"⚠ 잠시 후 Chrome이 다시 열립니다. 캡차를 직접 풀어주세요!");
+                    BeginInvoke(()=>status.Text=$"#{id} 캡차 대기 — Chrome 창에서 직접 풀어주세요!");
                     System.Media.SystemSounds.Exclamation.Play();
 
-                    await chrome.Disconnect();
+                    await chrome.RestartClean();
 
                     // 사용자가 캡차를 풀 때까지 대기 (최대 5분)
+                    Log(id,"Chrome 창에서 '길게 누르기'를 풀어주세요. 최대 5분 대기.");
                     for(int w=0;w<300;w++){
                         if(stopped||closing)return;
                         await Task.Delay(1000);
-
-                        // Chrome 프로세스가 아직 살아있는지만 확인 (CDP 없이)
                         if(!chrome.IsChromeAlive){Log(id,"Chrome이 닫혔습니다.");return;}
                     }
 
-                    // CDP 재연결
+                    // 디버깅 모드로 재시작하고 CDP 연결
                     Log(id,"CDP 재연결 중...");
-                    await chrome.Reconnect();
-                    await Task.Delay(1000);
+                    await chrome.RestartWithDebug();
+                    await Task.Delay(2000);
 
-                    // 캡차가 아직 있는지 확인
+                    // 현재 페이지 확인
+                    if(await chrome.IsSignupComplete()){
+                        Log(id,"✓ 가입 성공!");
+                        BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");
+                        return;
+                    }
                     if(await chrome.HasCaptcha()){
                         Log(id,"캡차가 아직 풀리지 않았습니다.");
                         return;
