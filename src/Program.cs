@@ -8,11 +8,8 @@ internal partial class Signup : Form {
     readonly NumericUpDown quantity=new(){Minimum=1,Maximum=10,Value=1,ReadOnly=true,TextAlign=HorizontalAlignment.Center};
     bool running, stopped, closing;
     readonly TextBox nameBox = new(), password = new() { UseSystemPasswordChar = true };
-    readonly TextBox captchaKey = new() { PlaceholderText = "API 키 (비우면 수동 풀이)" };
-    readonly ComboBox captchaService = new() { DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly Label status = new() { Text="창 수를 정한 뒤 시작을 누르세요.", ForeColor=Color.Aquamarine };
+    readonly Label status = new() { Text="시작을 누르세요.", ForeColor=Color.Aquamarine };
     readonly TextBox logBox = new() { Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.FromArgb(12,18,30), ForeColor=Color.LightSteelBlue, Font=new Font("Consolas",9f) };
-    readonly CaptchaSolver solver = new();
 
     static string Pick(string chars, int length) =>
         new string(Enumerable.Range(0,length).Select(_=>chars[RandomNumberGenerator.GetInt32(chars.Length)]).ToArray());
@@ -32,7 +29,7 @@ internal partial class Signup : Form {
 
     Signup(string storage=null) {
         dateFile=storage ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VxnqrSignup","birthday.dat");
-        Text="VXNQR  |  Roblox 가입 도우미 v2";
+        Text="VXNQR  |  Roblox 가입 도우미 v3 (네이티브)";
         SuspendLayout();
         AutoScaleMode=AutoScaleMode.Dpi;
         StartPosition=FormStartPosition.Manual;
@@ -40,23 +37,21 @@ internal partial class Signup : Form {
         Location=area.Location;
         Font=new Font("Malgun Gothic",11f);
         int unit=Font.Height;
-        MinimumSize=new Size(Math.Min(area.Width,21*unit),Math.Min(area.Height,22*unit));
-        ClientSize=new Size(Math.Min(area.Width-32,29*unit),Math.Min(area.Height-4*unit,42*unit));
+        MinimumSize=new Size(Math.Min(area.Width,21*unit),Math.Min(area.Height,20*unit));
+        ClientSize=new Size(Math.Min(area.Width-32,29*unit),Math.Min(area.Height-4*unit,38*unit));
         BackColor=Color.FromArgb(18,26,40);
         ForeColor=Color.White;
         var surface=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
         var content=new Panel();
         Controls.Add(surface);
         surface.Controls.Add(content);
-        var title=new Label{Text="VXNQR  /  MULTI",ForeColor=Color.Aquamarine,Font=new Font("Segoe UI",17,FontStyle.Bold)};
-        var userLabel=new Label{Text="사용자 이름 (기본)"};
+        var title=new Label{Text="VXNQR  /  NATIVE v3",ForeColor=Color.Aquamarine,Font=new Font("Segoe UI",17,FontStyle.Bold)};
+        var userLabel=new Label{Text="사용자 이름"};
         var passLabel=new Label{Text="비밀번호"};
         var dateLabel=new Label{Text="생년월일 (연-월-일)"};
-        var countLabel=new Label{Text="동시 가입 수 (1~10)",TextAlign=ContentAlignment.MiddleLeft};
-        var captchaLabel=new Label{Text="캡차 API 키"};
-        var serviceLabel=new Label{Text="캡차 서비스"};
+        var countLabel=new Label{Text="가입 횟수 (1~10)",TextAlign=ContentAlignment.MiddleLeft};
         var logLabel=new Label{Text="진행 로그"};
-        var note=new Label{Text="Chrome 창이 열리고 자동 입력됩니다. 캡차는 직접 풀거나 API 키를 입력하면 자동 처리됩니다. 세션마다 독립 프로필을 사용합니다.",ForeColor=Color.LightSteelBlue};
+        var note=new Label{Text="CDP/DevTools 없이 일반 Chrome으로 실행합니다. 캡차는 직접 풀어주세요. Chrome 창이 열려있어야 합니다.",ForeColor=Color.LightSteelBlue};
         var show=new CheckBox{Text="비밀번호 표시",AutoSize=true};
         show.CheckedChanged+=(_,_)=>password.UseSystemPasswordChar=!show.Checked;
         Button Secondary(string text)=>new Button{Text=text,BackColor=Color.FromArgb(44,60,84),FlatStyle=FlatStyle.Flat};
@@ -65,19 +60,13 @@ internal partial class Signup : Form {
         var save=Secondary("날짜 저장");
         var clear=Secondary("저장 삭제");
         stopButton.Enabled=false;
-        captchaService.Items.AddRange(new object[]{"CapSolver","2Captcha"});
-        captchaService.SelectedIndex=0;
         content.Controls.AddRange(new Control[]{title,userLabel,nameBox,renew,passLabel,password,show,
-            dateLabel,birthday,save,clear,captchaLabel,captchaKey,serviceLabel,captchaService,
-            countLabel,quantity,startButton,stopButton,status,logLabel,logBox,note});
-        foreach(var field in new Control[]{nameBox,password,birthday,quantity,captchaKey}){
+            dateLabel,birthday,save,clear,countLabel,quantity,startButton,stopButton,status,logLabel,logBox,note});
+        foreach(var field in new Control[]{nameBox,password,birthday,quantity}){
             field.Font=new Font("Segoe UI",14f);
             field.BackColor=Color.FromArgb(243,247,255);
             field.ForeColor=Color.FromArgb(19,30,49);
         }
-        captchaService.Font=new Font("Segoe UI",12f);
-        captchaService.BackColor=Color.FromArgb(243,247,255);
-        captchaService.ForeColor=Color.FromArgb(19,30,49);
         status.AutoSize=note.AutoSize=true;
         bool arranging=false;
         void Arrange(){
@@ -99,15 +88,13 @@ internal partial class Signup : Form {
                 show.Location=new Point(0,y);y+=show.PreferredSize.Height+gap;
                 Row(dateLabel,u+gap,0); Row(birthday,birthday.PreferredHeight,gap);
                 Pair(save,clear,2*u);
-                Row(captchaLabel,u+gap,0); Row(captchaKey,captchaKey.PreferredHeight,gap);
-                Pair(serviceLabel,captchaService,2*u);
                 Pair(countLabel,quantity,2*u);
                 Pair(startButton,stopButton,2*u+gap);
                 foreach(var label in new[]{status,logLabel}){
                     label.MaximumSize=new Size(width,0);label.Location=new Point(0,y);
                     y+=label.GetPreferredSize(new Size(width,0)).Height+gap;
                 }
-                logBox.SetBounds(0,y,width,8*u); y+=8*u+gap;
+                logBox.SetBounds(0,y,width,10*u); y+=10*u+gap;
                 note.MaximumSize=new Size(width,0);note.Location=new Point(0,y);
                 y+=note.GetPreferredSize(new Size(width,0)).Height+gap;
                 content.Size=new Size(width,y);
@@ -122,9 +109,9 @@ internal partial class Signup : Form {
         Shown+=(_,_)=>Arrange();
         ResumeLayout(true);
         Arrange();
-        save.Click+=(_,_)=>{if(SaveDate())status.Text="이 Windows 계정에 날짜를 저장했습니다.";};
+        save.Click+=(_,_)=>{if(SaveDate())status.Text="날짜 저장 완료.";};
         clear.Click+=(_,_)=>{
-            try{File.Delete(dateFile);birthday.Clear();status.Text="저장된 생년월일을 삭제했습니다.";}
+            try{File.Delete(dateFile);birthday.Clear();status.Text="저장 삭제 완료.";}
             catch(Exception ex){status.Text="삭제 실패\n"+ex.Message;}
         };
         Generate();
@@ -135,130 +122,37 @@ internal partial class Signup : Form {
             startButton.Enabled=quantity.Enabled=false;
             stopButton.Enabled=true;
             logBox.Clear();
-            try{await RunMultiSignup();}
+            try{await RunAll();}
             catch(Exception ex){status.Text="오류: "+ex.Message;}
             finally{running=false;if(!IsDisposed){stopButton.Enabled=false;startButton.Enabled=quantity.Enabled=true;}}
         };
     }
 
-    async Task RunMultiSignup() {
-        if(string.IsNullOrWhiteSpace(birthday.Text)||!ValidDate(birthday.Text)){status.Text="생년월일을 YYYY-MM-DD 형식으로 입력하세요.";return;}
+    async Task RunAll() {
+        if(string.IsNullOrWhiteSpace(birthday.Text)||!ValidDate(birthday.Text)){status.Text="생년월일을 확인하세요.";return;}
         if(birthday.Text.Length>0&&!SaveDate())return;
-
-        bool useSolver=solver.IsConfigured;
-        if(useSolver){
-            solver.ApiKey=captchaKey.Text.Trim();
-            solver.Service=captchaService.SelectedIndex==0?"capsolver":"2captcha";
-        }
-
         int count=(int)quantity.Value;
-        status.Text=$"{count}개 세션 시작 중...";
+        status.Text=$"{count}회 가입 시작...";
 
-        // 세션을 순차적으로 실행 (수동 캡차는 한 번에 하나씩)
         for(int i=0;i<count && !stopped;i++){
             int sid=i+1;
-            var name=count==1?nameBox.Text.Trim():nameBox.Text.Trim()+Pick("abcdefghijklmnopqrstuvwxyz23456789",4);
+            if(i>0) Generate();
+            var name=nameBox.Text.Trim();
+            var pass=password.Text;
+            var date=birthday.Text;
+
             status.Text=$"세션 #{sid}/{count} 진행 중...";
-            await RunSession(sid,name,password.Text,birthday.Text,useSolver);
-            if(i<count-1 && !stopped) Generate(); // 다음 세션 이름 재생성
+            var worker=new SignupWorker(msg=>Log(sid,msg));
+            worker.Cancelled=()=>stopped||closing;
+            var success=await worker.Run(sid,name,pass,date);
+            worker.Dispose();
+
+            if(success) Log(sid,$"✓ 완료: {name}");
+            else Log(sid,"✗ 실패");
+
+            if(i<count-1 && !stopped) await Task.Delay(2000);
         }
-        status.Text=stopped?"중지되었습니다.":"모든 세션 완료.";
-    }
-
-    async Task RunSession(int id, string username, string pass, string date, bool useSolver) {
-        await using var chrome=new ChromeSession();
-        chrome.Cancelled=()=>stopped||closing;
-        try {
-            Log(id,"Chrome 시작...");
-            await chrome.Start(id);
-            Log(id,"로블록스 가입 페이지 로딩...");
-            await chrome.Navigate(Url);
-            for(int w=0;w<30;w++){if(stopped)return;await Task.Delay(1000);if(await chrome.IsOnSignupPage())break;if(w==29){Log(id,"페이지 로딩 실패");return;}}
-
-            Log(id,"생년월일 입력...");
-            await chrome.SetDate(date);
-            await Task.Delay(300);
-            Log(id,$"사용자 이름: {username}");
-            await chrome.TypeField("signup-username",username);
-            await Task.Delay(500);
-            Log(id,"비밀번호 입력...");
-            await chrome.TypeField("signup-password",pass);
-            await Task.Delay(500);
-
-            // 입력값 검증
-            var verify=await chrome.Eval("document.getElementById('signup-username')?.value?.length+','+document.getElementById('signup-password')?.value?.length");
-            var lengths=JsonSerializer.Deserialize<string>(verify).Split(',');
-            Log(id,$"입력 확인: 이름 {lengths[0]}자, 비밀번호 {lengths[1]}자");
-            if(lengths[0]=="0"||lengths[1]=="0"){Log(id,"입력값이 비어있습니다. 다시 시도하세요.");return;}
-
-            // 닉네임 부적절 체크 + 재시도 (최대 3회)
-            for(int nameRetry=0;nameRetry<3;nameRetry++){
-                await Task.Delay(800);
-                if(await chrome.HasUsernameError()){
-                    username=nameBox.Text.Trim()+Pick("abcdefghijklmnopqrstuvwxyz23456789",6);
-                    Log(id,$"닉네임 거부 — 재시도: {username}");
-                    await chrome.ClearAndRetype("signup-username",username);
-                    await Task.Delay(500);
-                } else break;
-            }
-
-            Log(id,"가입 버튼 클릭...");
-            await chrome.ClickSignup();
-
-            // 약관 대기 (캡차는 약관 후에 나옴)
-            for(int w=0;w<20;w++){
-                if(stopped)return;
-                await Task.Delay(1000);
-                if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
-                var body=await chrome.Eval("document.body.innerText.replace(/\\s/g,'')");
-                if(JsonSerializer.Deserialize<string>(body).Contains("동의필요")){
-                    Log(id,"약관 동의 처리...");
-                    await chrome.HandleConsent();
-                    Log(id,"약관 완료.");
-                    break;
-                }
-            }
-
-            // 약관 후 캡차 or 완료 대기
-            for(int w=0;w<30;w++){
-                if(stopped)return;
-                await Task.Delay(2000);
-                if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
-                if(await chrome.HasCaptcha()){
-                    Log(id,"⚠ 약관 후 캡차 감지!");
-                    if(useSolver){
-                        var pk2=await chrome.GetArkoseKey();
-                        if(string.IsNullOrEmpty(pk2))pk2="A2A14B1D-1AF3-C791-9BBC-EE33CC7A0A6F";
-                        var token2=await solver.SolveArkose(pk2,Url,()=>stopped||closing);
-                        await chrome.InjectArkoseToken(token2);
-                        await Task.Delay(3000);
-                    } else {
-                        // Chrome 안 죽이고 그대로 — 사용자가 직접 캡차 풀기
-                        Log(id,"⚠ Chrome 창에서 캡차를 직접 풀어주세요! (핫스팟 권장)");
-                        BeginInvoke(()=>status.Text=$"#{id} 캡차 대기 — Chrome 창에서 직접 풀어주세요!");
-                        System.Media.SystemSounds.Exclamation.Play();
-
-                        // 캡차가 사라질 때까지 대기 (최대 5분)
-                        for(int cw=0;cw<300;cw++){
-                            if(stopped||closing)return;
-                            await Task.Delay(2000);
-                            if(!chrome.IsChromeAlive){Log(id,"Chrome이 닫혔습니다.");return;}
-                            if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
-                            try{if(!await chrome.HasCaptcha()){Log(id,"캡차 통과!");break;}}catch{}
-                        }
-                    }
-                    break;
-                }
-            }
-            // 최종
-            for(int fw=0;fw<10;fw++){
-                if(stopped)return;
-                await Task.Delay(2000);
-                if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
-            }
-            Log(id,"결과 확인 불가. 페이지 상태를 확인하세요.");
-        }catch(OperationCanceledException){Log(id,"중지됨.");}
-        catch(Exception ex){Log(id,$"오류: {ex.Message}");}
+        status.Text=stopped?"중지됨.":"모든 가입 완료.";
     }
 
     protected override void OnShown(EventArgs e){base.OnShown(e);try{LoadDate();}catch(Exception ex){MessageBox.Show(this,"생년월일 복원 실패\n"+ex.Message);}}
