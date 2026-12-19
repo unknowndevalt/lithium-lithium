@@ -221,6 +221,37 @@ internal sealed class ChromeSession : IAsyncDisposable {
         throw new TimeoutException("약관 처리 시간 초과");
     }
 
+    public async Task<string> GetArkoseKey() {
+        var key = await Eval(@"(()=>{
+            const el=document.querySelector('[data-public-key],[data-pkey]');
+            if(el) return el.getAttribute('data-public-key')||el.getAttribute('data-pkey');
+            const scripts=[...document.querySelectorAll('script')];
+            for(const s of scripts){
+                const m=s.textContent.match(/publicKey[\x27\x22:\s]*[\x27\x22]([\w-]+)/);
+                if(m)return m[1];
+            }
+            const iframes=[...document.querySelectorAll('iframe[src*=arkoselabs],iframe[src*=funcaptcha]')];
+            for(const f of iframes){
+                const m=f.src.match(/pk=([\w-]+)/);
+                if(m)return m[1];
+            }
+            return null;
+        })()");
+        return JsonSerializer.Deserialize<string>(key);
+    }
+
+    public async Task InjectArkoseToken(string token) {
+        var safeToken = JsonSerializer.Serialize(token);
+        await tab.EvaluateExpressionAsync(@"(()=>{
+            const t=" + safeToken + @";
+            const cb=window.__arkoseCallback||window.ArkoseEnforcement?.callback;
+            if(typeof cb==='function')cb({token:t});
+            document.querySelectorAll('input[name=fc-token],input[id*=captcha],input[name*=captcha]')
+                .forEach(el=>{el.value=t;el.dispatchEvent(new Event('change',{bubbles:true}));});
+            document.querySelectorAll('iframe[src*=arkoselabs],iframe[src*=funcaptcha]').forEach(f=>f.remove());
+        })()");
+    }
+
     public async Task<bool> IsOnSignupPage() {
         var result = await Eval("location.origin==='https://www.roblox.com' && /createaccount/i.test(location.pathname) && !!document.getElementById('signup-button')");
         return result == "true";
