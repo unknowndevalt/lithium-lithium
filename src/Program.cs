@@ -187,9 +187,16 @@ internal partial class Signup : Form {
             Log(id,"가입 버튼 클릭...");
             await chrome.ClickSignup();
 
-            // 캡차 대기
-            await Task.Delay(3000);
-            if(await chrome.HasCaptcha()){
+            // 캡차 감지 — 최대 15초 반복 체크
+            bool captchaFound=false;
+            for(int cw=0;cw<15;cw++){
+                if(stopped)return;
+                await Task.Delay(1000);
+                if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공! (캡차 없이)");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
+                if(await chrome.HasCaptcha()){captchaFound=true;break;}
+                Log(id,$"캡차 확인 중... ({cw+1}/15)");
+            }
+            if(captchaFound){
                 if(useSolver){
                     Log(id,"캡차 감지 — API 풀이 요청 중...");
                     var pk=await chrome.GetArkoseKey();

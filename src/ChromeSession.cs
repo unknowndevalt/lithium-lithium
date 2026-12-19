@@ -301,10 +301,18 @@ internal sealed class ChromeSession : IAsyncDisposable {
     }
 
     public async Task<bool> HasCaptcha() {
-        var result = await Eval(@"!!(document.querySelector('[data-public-key],[data-pkey]') ||
-            document.querySelector('iframe[src*=arkoselabs],iframe[src*=funcaptcha]') ||
-            document.body.innerText.includes('길게 누르') ||
-            document.body.innerText.includes('자동 프로그램'))");
+        var result = await Eval(@"(()=>{
+            const text=document.body?.innerText||'';
+            const html=document.body?.innerHTML||'';
+            if(text.includes('길게 누르') || text.includes('자동 프로그램') ||
+               text.includes('Press and Hold') || text.includes('Verify you are'))return true;
+            if(document.querySelector('[data-public-key],[data-pkey]'))return true;
+            if(document.querySelector('iframe[src*=arkoselabs],iframe[src*=funcaptcha]'))return true;
+            if(document.querySelector('[aria-modal=true]:not([hidden])') &&
+               (html.includes('captcha') || html.includes('arkose') || html.includes('funcaptcha')))return true;
+            if(document.querySelector('#challenge-container,#fc-iframe-wrap,.challenge-container'))return true;
+            return false;
+        })()");
         return result == "true";
     }
 
