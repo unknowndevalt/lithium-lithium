@@ -8,6 +8,7 @@ internal sealed partial class EdgeSession {
     bool testing;
     Process edgeProcess;
     public bool Open => tab is { IsClosed:false } && browser is { IsConnected:true };
+    public Process BrowserProcess => edgeProcess ?? browser?.Process;
     public event Action Navigated;
     public event Action Closed;
 
