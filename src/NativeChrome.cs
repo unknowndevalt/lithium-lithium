@@ -107,21 +107,24 @@ internal sealed class NativeChrome : IDisposable {
 
     nint FindChromeWindow() {
         if (chrome == null || chrome.HasExited) return 0;
+        // 모든 Chrome 프로세스의 PID 수집
+        var chromePids = new HashSet<uint>();
+        try {
+            foreach (var p in Process.GetProcessesByName("chrome"))
+                chromePids.Add((uint)p.Id);
+        } catch { }
+        if (chromePids.Count == 0) return 0;
+
         nint found = 0;
         EnumWindows((h, _) => {
             if (!IsWindowVisible(h)) return true;
             GetWindowThreadProcessId(h, out var pid);
-            // Chrome 프로세스 트리 확인
-            try {
-                var p = Process.GetProcessById((int)pid);
-                if (p.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase)) {
-                    var title = GetWindowTitle(h);
-                    if (title.Length > 0 && !title.Contains("DevTools")) {
-                        found = h;
-                        return false;
-                    }
-                }
-            } catch { }
+            if (!chromePids.Contains(pid)) return true;
+            var title = GetWindowTitle(h);
+            if (title.Length > 0 && !title.Contains("DevTools") && !title.Contains("개발자 도구")) {
+                found = h;
+                return false;
+            }
             return true;
         }, 0);
         return found;

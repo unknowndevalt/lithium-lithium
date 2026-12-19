@@ -95,9 +95,9 @@ internal sealed class SignupWorker {
             for (int i = 0; i < 30; i++) {
                 if (Cancelled()) return false;
                 await Task.Delay(1000);
-                var title = chrome.GetCurrentTitle();
-                if (title.Contains("Roblox") || title.Contains("roblox")) break;
-                if (i == 29) { log("페이지 로딩 실패"); return false; }
+                var title = chrome.GetCurrentTitle().ToLower();
+                if (title.Contains("roblox") || title.Contains("로블록스") || title.Contains("createaccount") || title.Contains("가입")) break;
+                if (i == 29) { log($"페이지 로딩 실패 (타이틀: {chrome.GetCurrentTitle()})"); return false; }
             }
             await Task.Delay(2000);
 
