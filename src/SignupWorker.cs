@@ -92,12 +92,32 @@ internal sealed class SignupWorker {
 
             // 페이지 로딩 대기
             log("페이지 로딩 대기...");
-            for (int i = 0; i < 30; i++) {
+            bool navigated = false;
+            for (int i = 0; i < 40; i++) {
                 if (Cancelled()) return false;
                 await Task.Delay(1000);
-                var title = chrome.GetCurrentTitle().ToLower();
-                if (title.Contains("roblox") || title.Contains("로블록스") || title.Contains("createaccount") || title.Contains("가입")) break;
-                if (i == 29) { log($"페이지 로딩 실패 (타이틀: {chrome.GetCurrentTitle()})"); return false; }
+                var title = chrome.GetCurrentTitle();
+                var lower = title.ToLower();
+
+                // 복원 팝업 or 새 탭 → 주소창에 URL 직접 입력
+                if (title.Contains("복원") || title.Contains("restore") || lower.Contains("새 탭") || lower.Contains("new tab") || title.Length == 0) {
+                    if (!navigated) {
+                        log("복원 팝업 감지 — 로블록스로 이동...");
+                        chrome.Activate();
+                        await Task.Delay(300);
+                        chrome.PressKey(0x4C, ctrl: true); // Ctrl+L 주소창
+                        await Task.Delay(300);
+                        await chrome.TypeText("https://www.roblox.com/CreateAccount", 10);
+                        await Task.Delay(100);
+                        chrome.PressKey(0x0D); // Enter
+                        navigated = true;
+                        await Task.Delay(3000);
+                    }
+                    continue;
+                }
+
+                if (lower.Contains("roblox") || lower.Contains("로블록스") || lower.Contains("createaccount") || lower.Contains("가입")) break;
+                if (i == 39) { log($"페이지 로딩 실패 (타이틀: {title})"); return false; }
             }
             await Task.Delay(2000);
 
