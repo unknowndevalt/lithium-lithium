@@ -65,7 +65,7 @@ internal partial class Signup : Form {
         var save=Secondary("날짜 저장");
         var clear=Secondary("저장 삭제");
         stopButton.Enabled=false;
-        captchaService.Items.AddRange(new object[]{"SolveHub ($0.10 무료)","CapSolver","2Captcha"});
+        captchaService.Items.AddRange(new object[]{"Capzy ($0.10 무료)","CapSolver","2Captcha"});
         captchaService.SelectedIndex=0;
         content.Controls.AddRange(new Control[]{title,userLabel,nameBox,renew,passLabel,password,show,
             dateLabel,birthday,save,clear,captchaLabel,captchaKey,serviceLabel,captchaService,
@@ -131,7 +131,7 @@ internal partial class Signup : Form {
         if(string.IsNullOrWhiteSpace(birthday.Text)||!ValidDate(birthday.Text)){status.Text="생년월일을 확인하세요.";return;}
         if(birthday.Text.Length>0&&!SaveDate())return;
         solver.ApiKey=captchaKey.Text.Trim();
-        solver.Service=captchaService.SelectedIndex switch {0=>"solvehub",1=>"capsolver",_=>"2captcha"};
+        solver.Service=captchaService.SelectedIndex switch {0=>"capzy",1=>"capsolver",_=>"2captcha"};
         if(!solver.IsConfigured){status.Text="캡차 API 키를 입력하세요.";return;}
         int count=(int)quantity.Value;
         status.Text=$"{count}개 세션 시작 중...";

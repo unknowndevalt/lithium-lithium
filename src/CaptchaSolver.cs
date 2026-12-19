@@ -4,7 +4,7 @@ using System.Text.Json;
 internal sealed class CaptchaSolver {
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
     public string ApiKey { get; set; } = "";
-    public string Service { get; set; } = "capsolver"; // "capsolver", "2captcha", "solvehub"
+    public string Service { get; set; } = "capzy"; // "capzy", "capsolver", "2captcha"
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey);
 
@@ -12,9 +12,9 @@ internal sealed class CaptchaSolver {
         if (!IsConfigured) throw new InvalidOperationException("캡차 API 키를 입력하세요.");
 
         return Service switch {
+            "capzy" => await SolveGeneric("https://api.capzy.ai", "Capzy", publicKey, pageUrl, cancelled),
             "capsolver" => await SolveWithCapSolver(publicKey, pageUrl, cancelled),
             "2captcha" => await SolveWith2Captcha(publicKey, pageUrl, cancelled),
-            "solvehub" => await SolveWithSolveHub(publicKey, pageUrl, cancelled),
             _ => throw new NotSupportedException($"지원하지 않는 서비스: {Service}")
         };
     }
@@ -74,8 +74,8 @@ internal sealed class CaptchaSolver {
         throw new TimeoutException("캡차 풀이 시간 초과");
     }
 
-    async Task<string> SolveWithSolveHub(string publicKey, string pageUrl, Func<bool> cancelled) {
-        // SolveHub uses the same createTask/getTaskResult pattern
+    /// <summary>createTask/getTaskResult 패턴 범용 (Capzy, CapMonster 등)</summary>
+    async Task<string> SolveGeneric(string baseUrl, string name, string publicKey, string pageUrl, Func<bool> cancelled) {
         var createBody = new {
             clientKey = ApiKey,
             task = new {
@@ -84,11 +84,11 @@ internal sealed class CaptchaSolver {
                 websiteURL = pageUrl
             }
         };
-        var createResp = await http.PostAsJsonAsync("https://api.solvehub.xyz/createTask", createBody);
+        var createResp = await http.PostAsJsonAsync($"{baseUrl}/createTask", createBody);
         var createResult = await createResp.Content.ReadFromJsonAsync<JsonDocument>();
         if (createResult.RootElement.TryGetProperty("errorId", out var eid) && eid.GetInt32() != 0) {
             var errorDesc = createResult.RootElement.TryGetProperty("errorDescription", out var desc) ? desc.GetString() : "알 수 없는 오류";
-            throw new Exception($"SolveHub 오류: {errorDesc}");
+            throw new Exception($"{name} 오류: {errorDesc}");
         }
         var taskId = createResult.RootElement.GetProperty("taskId").GetString();
 
@@ -96,14 +96,14 @@ internal sealed class CaptchaSolver {
             if (cancelled()) throw new OperationCanceledException();
             await Task.Delay(3000);
             var getBody = new { clientKey = ApiKey, taskId };
-            var getResp = await http.PostAsJsonAsync("https://api.solvehub.xyz/getTaskResult", getBody);
+            var getResp = await http.PostAsJsonAsync($"{baseUrl}/getTaskResult", getBody);
             var getResult = await getResp.Content.ReadFromJsonAsync<JsonDocument>();
             var status = getResult.RootElement.GetProperty("status").GetString();
             if (status == "ready")
                 return getResult.RootElement.GetProperty("solution").GetProperty("token").GetString();
             if (status != "processing") {
                 var err = getResult.RootElement.TryGetProperty("errorDescription", out var d) ? d.GetString() : status;
-                throw new Exception($"SolveHub 실패: {err}");
+                throw new Exception($"{name} 실패: {err}");
             }
         }
         throw new TimeoutException("캡차 풀이 시간 초과");
