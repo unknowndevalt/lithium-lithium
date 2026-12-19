@@ -66,12 +66,27 @@ internal sealed partial class EdgeSession {
     }
     public Task ClickTarget()=>MoveTarget(true);
     public async Task ChooseDate() {
-        if(Desktop){await NativeDate();return;}
-        await MoveTarget(false);
+        if(Desktop){
+            try { await NativeDate(); return; }
+            catch (OperationCanceledException) {
+                await Task.Delay(200);
+                boundWindow=0;
+                try { await ExecuteScriptAsync("document.activeElement?.blur()"); } catch {}
+                await Task.Delay(300);
+            }
+        }
         var target=JsonSerializer.Deserialize<string[]>(await ExecuteScriptAsync("[window.__signupTarget.id,window.__signupValue]"));
         if(target==null || target[0] is not ("YearDropdown" or "MonthDropdown" or "DayDropdown"))throw new OperationCanceledException();
-        await Guard();
+        if(!Desktop) await MoveTarget(false);
         await tab.SelectAsync("#"+target[0],target[1]);
+        await Task.Delay(150);
+        await ExecuteScriptAsync("""
+            (()=>{
+                const el=document.getElementById(window.__signupTarget.id);
+                if(el){el.dispatchEvent(new Event('input',{bubbles:true}));
+                       el.dispatchEvent(new Event('change',{bubbles:true}));}
+            })()
+            """);
     }
     public async Task FocusInput(string id) {
         await Guard();
