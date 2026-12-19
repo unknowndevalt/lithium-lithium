@@ -256,6 +256,9 @@ internal sealed class NativeChrome : IDisposable {
         return rect;
     }
 
+    public void SetClipboard(string text) => SetClipboardText(text);
+    public string GetClipboard() => GetClipboardText();
+
     void SetClipboardText(string text) {
         if (!OpenClipboard(0)) return;
         try {

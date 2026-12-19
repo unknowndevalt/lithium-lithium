@@ -1,6 +1,6 @@
 /// <summary>
 /// 네이티브 Chrome으로 Roblox 가입을 처리.
-/// JS 실행 없음 — 순수 Tab/방향키/SendInput/마우스 클릭만 사용.
+/// JS 실행은 F12 콘솔에 붙여넣기로 — CDP 흔적 없음.
 /// </summary>
 internal sealed class SignupWorker {
     readonly NativeChrome chrome = new();
@@ -10,6 +10,77 @@ internal sealed class SignupWorker {
 
     public SignupWorker(Action<string> log) => this.log = log;
 
+    /// <summary>F12 콘솔에서 JS 실행하고 결과를 클립보드로 받기</summary>
+    async Task<string> ConsoleEval(string script) {
+        if (!chrome.IsAlive) throw new InvalidOperationException("Chrome이 없습니다.");
+        chrome.Activate();
+        await Task.Delay(100);
+
+        // 결과를 클립보드에 넣는 JS로 감싸기
+        var wrapped = $"copy(JSON.stringify(({script})))";
+
+        // 콘솔에 붙여넣고 실행
+        chrome.SetClipboard(wrapped);
+        await Task.Delay(50);
+        chrome.PressKey(0x56, ctrl: true); // Ctrl+V
+        await Task.Delay(100);
+        chrome.PressKey(0x0D); // Enter
+        await Task.Delay(500);
+
+        // 클립보드에서 결과 읽기
+        return chrome.GetClipboard();
+    }
+
+    /// <summary>F12 콘솔에서 JS 실행 (결과 불필요)</summary>
+    async Task ConsoleExec(string script) {
+        if (!chrome.IsAlive) return;
+        chrome.Activate();
+        await Task.Delay(100);
+        chrome.SetClipboard(script);
+        await Task.Delay(50);
+        chrome.PressKey(0x56, ctrl: true);
+        await Task.Delay(100);
+        chrome.PressKey(0x0D);
+        await Task.Delay(400);
+    }
+
+    /// <summary>F12 개발자 도구 열고 콘솔 탭으로 전환</summary>
+    async Task OpenConsole() {
+        chrome.Activate();
+        await Task.Delay(200);
+        // F12로 DevTools 열기
+        chrome.PressKey(0x7B); // F12
+        await Task.Delay(2000);
+        // Ctrl+Shift+J로 콘솔 직접 열기 (더 안정적)
+        // 이미 열려있으면 콘솔로 전환됨
+        chrome.PressKey(0x4A, ctrl: true, shift: true); // Ctrl+Shift+J
+        await Task.Delay(1000);
+
+        // 콘솔에 "allow pasting" 치기 — Chrome이 처음 붙여넣기 시 경고함
+        chrome.SetClipboard("allow pasting");
+        chrome.PressKey(0x56, ctrl: true);
+        await Task.Delay(100);
+        chrome.PressKey(0x0D);
+        await Task.Delay(500);
+
+        // 콘솔 clear
+        chrome.PressKey(0x4C, ctrl: true); // Ctrl+L (콘솔 클리어)
+        await Task.Delay(300);
+    }
+
+    /// <summary>페이지 패널로 포커스 돌리기 (F6 또는 Ctrl+1)</summary>
+    async Task FocusPage() {
+        // DevTools에서 페이지로 포커스 전환
+        chrome.PressKey(0x75); // F6 — 패널 간 전환
+        await Task.Delay(200);
+    }
+
+    /// <summary>콘솔 패널로 포커스</summary>
+    async Task FocusConsole() {
+        chrome.PressKey(0x4A, ctrl: true, shift: true); // Ctrl+Shift+J
+        await Task.Delay(300);
+    }
+
     public async Task<bool> Run(int sessionId, string username, string password, string birthday) {
         try {
             log("Chrome 시작...");
@@ -18,9 +89,8 @@ internal sealed class SignupWorker {
             log("Chrome 창 대기...");
             if (!await chrome.WaitForWindow(30)) { log("Chrome 창을 찾지 못했습니다."); return false; }
             await Task.Delay(3000);
-            chrome.Activate();
 
-            // 페이지 로딩 대기 — 타이틀로 확인
+            // 페이지 로딩 대기
             log("페이지 로딩 대기...");
             for (int i = 0; i < 30; i++) {
                 if (Cancelled()) return false;
@@ -30,118 +100,149 @@ internal sealed class SignupWorker {
                 if (i == 29) { log("페이지 로딩 실패"); return false; }
             }
             await Task.Delay(2000);
-            chrome.Activate();
 
-            // === 생년월일 입력 (Tab으로 이동, 방향키로 선택) ===
+            // F12 콘솔 열기
+            log("콘솔 열기...");
+            await OpenConsole();
+
+            // === 생년월일 ===
             log("생년월일 입력...");
             var parts = birthday.Split('-');
-            int yearVal = int.Parse(parts[0]);
-            int monthVal = int.Parse(parts[1]);
-            int dayVal = int.Parse(parts[2]);
+            var year = parts[0];
+            var months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".Split(' ');
+            var month = months[int.Parse(parts[1]) - 1];
+            var day = parts[2];
 
-            // 페이지에서 첫 번째 포커스 가능한 요소로 — Tab으로 년 드롭다운까지 이동
-            // Roblox 가입 페이지: 년 드롭다운이 첫 번째 인터랙티브 요소
-            // 페이지 body를 클릭해서 포커스 잡기
-            var bounds = chrome.GetWindowBounds();
-            int centerX = (bounds.Left + bounds.Right) / 2;
-            int centerY = (bounds.Top + bounds.Bottom) / 2;
-
-            // 년 드롭다운 클릭 (대략적 위치 — 로블록스 가입 폼 중앙 상단)
-            // 먼저 body 아무데나 클릭해서 포커스
-            await chrome.ClickAt(centerX, bounds.Top + 300);
-            await Task.Delay(300);
-
-            // Tab으로 년 드롭다운으로 이동
-            chrome.PressTab();
-            await Task.Delay(200);
-
-            // 년 선택 — 드롭다운 열고 타이핑으로 선택
-            chrome.PressKey(0x0D); // Enter로 드롭다운 열기
-            await Task.Delay(300);
-            // 현재 년도(2021)에서 타겟까지 아래로 이동
-            int currentYear = DateTime.Now.Year;
-            // 드롭다운은 위에서 아래로 최신→오래된 순서. 첫 항목은 빈칸, 그 다음이 현재-5년정도
-            // 타이핑으로 선택이 가장 안정적
-            await chrome.TypeText(yearVal.ToString(), 50);
-            await Task.Delay(200);
-            chrome.PressKey(0x0D); // Enter로 확정
+            await FocusConsole();
+            await ConsoleExec($@"
+                const set=(id,v)=>{{const el=document.getElementById(id);
+                    if(!el)return;
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,v);
+                    el.dispatchEvent(new Event('input',{{bubbles:true}}));
+                    el.dispatchEvent(new Event('change',{{bubbles:true}}));
+                }};
+                set('YearDropdown','{year}');
+                set('MonthDropdown','{month}');
+                set('DayDropdown','{day}')
+            ");
             await Task.Delay(500);
 
-            // 월 — Tab으로 이동
-            chrome.PressTab();
-            await Task.Delay(200);
-            chrome.PressKey(0x0D);
-            await Task.Delay(300);
-            // 월 이름으로 타이핑 (한국어 로블록스에서 "1월", "2월" 등)
-            var monthNames = new[] { "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12" };
-            await chrome.TypeText(monthNames[monthVal], 50);
-            await Task.Delay(200);
-            chrome.PressKey(0x0D);
-            await Task.Delay(500);
-
-            // 일 — Tab으로 이동
-            chrome.PressTab();
-            await Task.Delay(200);
-            chrome.PressKey(0x0D);
-            await Task.Delay(300);
-            await chrome.TypeText(dayVal.ToString(), 50);
-            await Task.Delay(200);
-            chrome.PressKey(0x0D);
-            await Task.Delay(500);
-
-            // === 사용자 이름 ===
+            // === 사용자 이름 — 콘솔로 포커스 후 페이지에서 타이핑 ===
             log($"사용자 이름: {username}");
-            // Tab으로 사용자 이름 필드로 이동
-            chrome.PressTab();
+            await FocusConsole();
+            await ConsoleExec("document.getElementById('signup-username')?.focus()");
+            await Task.Delay(200);
+            await FocusPage();
             await Task.Delay(200);
             await chrome.TypeText(username, 60);
             await Task.Delay(500);
 
             // === 비밀번호 ===
             log("비밀번호 입력...");
-            chrome.PressTab();
+            await FocusConsole();
+            await ConsoleExec("document.getElementById('signup-password')?.focus()");
+            await Task.Delay(200);
+            await FocusPage();
             await Task.Delay(200);
             await chrome.TypeText(password, 60);
             await Task.Delay(800);
 
-            // === 가입 버튼 ===
-            // Tab으로 성별 건너뛰고 가입 버튼까지
-            log("가입 버튼으로 이동...");
-            chrome.PressTab(); await Task.Delay(100); // 성별 남
-            chrome.PressTab(); await Task.Delay(100); // 성별 여
-            chrome.PressTab(); await Task.Delay(100); // 가입 버튼
-            await Task.Delay(300);
+            // === 입력 확인 ===
+            await FocusConsole();
+            var check = await ConsoleEval(
+                "document.getElementById('signup-username')?.value?.length+','+document.getElementById('signup-password')?.value?.length");
+            log($"입력 확인: {check}");
 
+            // 닉네임 에러
+            await Task.Delay(500);
+            await FocusConsole();
+            var nameErr = await ConsoleEval(
+                "document.body.innerText.includes('부적절')||document.body.innerText.includes('이미 사용')");
+            if (nameErr?.Contains("true") == true) {
+                log("닉네임 거부됨.");
+                return false;
+            }
+
+            // === 가입 버튼 ===
             log("가입 버튼 클릭...");
-            chrome.PressKey(0x0D); // Enter
+            await FocusConsole();
+            await ConsoleExec("document.getElementById('signup-button')?.click()");
             await Task.Delay(3000);
 
-            // === 약관 대기 ===
-            // 약관 창이 뜨면 Tab으로 체크박스 이동해서 Space로 체크
-            log("약관 / 캡차 대기...");
-            bool consentDone = false;
-            for (int w = 0; w < 120; w++) { // 4분 대기
+            // === 약관 ===
+            log("약관 대기...");
+            for (int w = 0; w < 30; w++) {
                 if (Cancelled()) return false;
                 await Task.Delay(2000);
-                if (!chrome.IsAlive) { log("Chrome이 닫혔습니다."); return false; }
+                if (!chrome.IsAlive) { log("Chrome 닫힘."); return false; }
 
-                var title = chrome.GetCurrentTitle();
+                await FocusConsole();
+                var state = await ConsoleEval("document.body.innerText.replace(/\\s/g,'').includes('동의필요')");
+                if (state?.Contains("true") == true) {
+                    log("약관 동의 처리...");
+                    await ConsoleExec(@"
+                        (()=>{
+                            const boxes=[...document.querySelectorAll('input[type=checkbox],[role=checkbox]')]
+                                .filter(e=>!e.querySelector('input'));
+                            if(boxes.length>=6){
+                                for(let j=1;j<=4;j++){
+                                    const box=boxes[j];
+                                    const c=box.matches('input')?box.checked:box.getAttribute('aria-checked')==='true';
+                                    if(!c)box.click();
+                                }
+                            }
+                        })()
+                    ");
+                    await Task.Delay(1500);
+                    await ConsoleExec(@"
+                        (()=>{
+                            const clean=s=>s.replace(/[\s.。]/g,'');
+                            const agree=[...document.querySelectorAll('button,[role=button]')]
+                                .find(e=>clean(e.innerText)==='동의');
+                            if(agree&&!agree.disabled)agree.click();
+                        })()
+                    ");
+                    log("약관 완료.");
+                    await Task.Delay(2000);
+                    break;
+                }
 
-                // 가입 완료 감지 — 타이틀이 바뀜
-                if (title.Contains("Home") || title.Contains("홈") ||
-                    (!title.Contains("Create") && !title.Contains("가입") && title.Contains("Roblox") && title.Length > 10)) {
+                // 가입 완료 확인
+                var urlCheck = await ConsoleEval("!location.pathname.toLowerCase().includes('createaccount')");
+                if (urlCheck?.Contains("true") == true) {
+                    log("✓ 가입 성공!");
+                    return true;
+                }
+            }
+
+            // === 캡차 대기 ===
+            log("캡차 / 완료 대기...");
+            for (int w = 0; w < 180; w++) {
+                if (Cancelled()) return false;
+                await Task.Delay(2000);
+                if (!chrome.IsAlive) { log("Chrome 닫힘."); return false; }
+
+                // 완료 확인
+                await FocusConsole();
+                var done = await ConsoleEval("!location.pathname.toLowerCase().includes('createaccount')");
+                if (done?.Contains("true") == true) {
                     log("✓ 가입 성공!");
                     return true;
                 }
 
-                // 캡차 알림 (사용자가 직접 화면을 보고 풀어야 함)
-                if (!consentDone && w > 0 && w % 15 == 0) {
-                    log("⚠ 약관이나 캡차가 떴을 수 있습니다. Chrome 창을 확인해주세요!");
-                    System.Media.SystemSounds.Exclamation.Play();
+                // 캡차 감지
+                var captcha = await ConsoleEval(@"
+                    document.body.innerText.includes('자동 프로그램')||
+                    document.body.innerText.includes('길게 누르')");
+                if (captcha?.Contains("true") == true) {
+                    if (w % 15 == 0) {
+                        log("⚠ 캡차! Chrome 창에서 직접 풀어주세요!");
+                        System.Media.SystemSounds.Exclamation.Play();
+                    }
                 }
             }
 
-            log("시간 초과. Chrome 창에서 결과를 확인하세요.");
+            log("시간 초과.");
             return false;
         } catch (OperationCanceledException) {
             log("중지됨.");
