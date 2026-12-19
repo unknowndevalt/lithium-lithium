@@ -21,9 +21,26 @@ internal sealed partial class EdgeSession {
         browser=await Puppeteer.LaunchAsync(new LaunchOptions{
             ExecutablePath=path, Headless=!Desktop, Pipe=true, DefaultViewport=null,
             Args=new[]{"--no-first-run","--no-default-browser-check",
+                "--disable-blink-features=AutomationControlled",
+                "--disable-features=AutomationControlled",
+                "--disable-infobars",
                 $"--window-position={left},{top}",$"--window-size={width},{height}"}
         });
         var active=(await browser.PagesAsync()).FirstOrDefault() ?? await browser.NewPageAsync();
+        await active.EvaluateFunctionOnNewDocumentAsync(@"() => {
+            Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+            delete navigator.__proto__.webdriver;
+            const orig = window.chrome?.runtime?.sendMessage;
+            window.chrome = { runtime: { sendMessage: orig }, app: { isInstalled: false } };
+            Object.defineProperty(navigator, 'plugins', { get: () => [1,2,3,4,5] });
+            Object.defineProperty(navigator, 'languages', { get: () => ['ko-KR','ko','en-US','en'] });
+            const getParameter = WebGLRenderingContext.prototype.getParameter;
+            WebGLRenderingContext.prototype.getParameter = function(p) {
+                if (p === 37445) return 'Intel Inc.';
+                if (p === 37446) return 'Intel Iris OpenGL Engine';
+                return getParameter.call(this, p);
+            };
+        }");
         tab=active;
         active.FrameNavigatedNewDocument+=(_,e)=>{if(active==tab && e.Frame==active.MainFrame)Navigated?.Invoke();};
         active.Close+=(_,_)=>{if(active==tab)Closed?.Invoke();};
