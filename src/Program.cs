@@ -191,64 +191,21 @@ internal partial class Signup : Form {
             Log(id,$"입력 확인: 이름 {lengths[0]}자, 비밀번호 {lengths[1]}자");
             if(lengths[0]=="0"||lengths[1]=="0"){Log(id,"입력값이 비어있습니다. 다시 시도하세요.");return;}
 
+            // 닉네임 부적절 체크 + 재시도 (최대 3회)
+            for(int nameRetry=0;nameRetry<3;nameRetry++){
+                await Task.Delay(800);
+                if(await chrome.HasUsernameError()){
+                    username=nameBox.Text.Trim()+Pick("abcdefghijklmnopqrstuvwxyz23456789",6);
+                    Log(id,$"닉네임 거부 — 재시도: {username}");
+                    await chrome.ClearAndRetype("signup-username",username);
+                    await Task.Delay(500);
+                } else break;
+            }
+
             Log(id,"가입 버튼 클릭...");
             await chrome.ClickSignup();
 
-            // 캡차 감지 — 최대 15초 반복 체크
-            bool captchaFound=false;
-            for(int cw=0;cw<15;cw++){
-                if(stopped)return;
-                await Task.Delay(1000);
-                if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공! (캡차 없이)");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
-                if(await chrome.HasCaptcha()){captchaFound=true;break;}
-                Log(id,$"캡차 확인 중... ({cw+1}/15)");
-            }
-            if(captchaFound){
-                if(useSolver){
-                    Log(id,"캡차 감지 — API 풀이 요청 중...");
-                    var pk=await chrome.GetArkoseKey();
-                    if(string.IsNullOrEmpty(pk))pk="A2A14B1D-1AF3-C791-9BBC-EE33CC7A0A6F";
-                    var token=await solver.SolveArkose(pk,Url,()=>stopped||closing);
-                    Log(id,"토큰 수신 — 주입...");
-                    await chrome.InjectArkoseToken(token);
-                    await Task.Delay(3000);
-                } else {
-                    // Chrome 완전 재시작 (디버깅 포트 없이) → 캡차 풀이 → 다시 디버깅 모드
-                    Log(id,"⚠ 캡차 감지 — Chrome을 클린 모드로 재시작합니다.");
-                    Log(id,"⚠ 잠시 후 Chrome이 다시 열립니다. 캡차를 직접 풀어주세요!");
-                    BeginInvoke(()=>status.Text=$"#{id} 캡차 대기 — Chrome 창에서 직접 풀어주세요!");
-                    System.Media.SystemSounds.Exclamation.Play();
-
-                    await chrome.RestartClean();
-
-                    // 사용자가 캡차를 풀 때까지 대기 (최대 5분)
-                    Log(id,"Chrome 창에서 '길게 누르기'를 풀어주세요. 최대 5분 대기.");
-                    for(int w=0;w<300;w++){
-                        if(stopped||closing)return;
-                        await Task.Delay(1000);
-                        if(!chrome.IsChromeAlive){Log(id,"Chrome이 닫혔습니다.");return;}
-                    }
-
-                    // 디버깅 모드로 재시작하고 CDP 연결
-                    Log(id,"CDP 재연결 중...");
-                    await chrome.RestartWithDebug();
-                    await Task.Delay(2000);
-
-                    // 현재 페이지 확인
-                    if(await chrome.IsSignupComplete()){
-                        Log(id,"✓ 가입 성공!");
-                        BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");
-                        return;
-                    }
-                    if(await chrome.HasCaptcha()){
-                        Log(id,"캡차가 아직 풀리지 않았습니다.");
-                        return;
-                    }
-                    Log(id,"캡차 통과!");
-                }
-            }
-
-            // 약관
+            // 약관 대기 (캡차는 약관 후에 나옴)
             for(int w=0;w<20;w++){
                 if(stopped)return;
                 await Task.Delay(1000);

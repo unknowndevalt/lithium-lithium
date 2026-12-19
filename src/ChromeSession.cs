@@ -94,17 +94,23 @@ internal sealed class ChromeSession : IAsyncDisposable {
     }
 
     /// <summary>Chrome을 디버깅 포트 없이 재시작 — 캡차 풀이용 클린 모드</summary>
-    public async Task RestartClean() {
+    public async Task RestartClean(string url = "https://www.roblox.com/CreateAccount") {
+        // 현재 페이지 URL 가져오기
+        string currentUrl = url;
+        if (Open) {
+            try { var u = await tab.EvaluateExpressionAsync<string>("location.href"); if (!string.IsNullOrEmpty(u)) currentUrl = u; } catch {}
+        }
+
         // CDP 끊기 + Chrome 종료
         if (browser != null) { try { browser.Disconnect(); } catch {} }
         tab = null; browser = null;
         if (chromeProcess is { HasExited: false }) {
             try { chromeProcess.Kill(true); } catch {}
-            await Task.Delay(1000);
+            await Task.Delay(1500);
         }
         chromeProcess = null;
 
-        // 디버깅 포트 없이 순수 Chrome으로 재실행
+        // 디버깅 포트 없이 순수 Chrome으로 재실행 — 현재 URL 직접 열기
         chromeProcess = Process.Start(new ProcessStartInfo {
             FileName = FindChrome(),
             Arguments = string.Join(" ", new[] {
@@ -112,8 +118,8 @@ internal sealed class ChromeSession : IAsyncDisposable {
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--lang=ko-KR",
-                "--restore-last-session",
-                "--window-size=1280,800"
+                "--window-size=1280,800",
+                $"\"{currentUrl}\""
             }),
             UseShellExecute = false
         });
@@ -257,6 +263,30 @@ internal sealed class ChromeSession : IAsyncDisposable {
             if (s == "review") throw new Exception("약관 구조가 변경되었습니다.");
         }
         throw new TimeoutException("약관 처리 시간 초과");
+    }
+
+    public async Task<bool> HasUsernameError() {
+        var result = await Eval(@"(()=>{
+            const text=document.body?.innerText||'';
+            return text.includes('부적절') || text.includes('이미 사용') || text.includes('already in use') ||
+                   text.includes('not appropriate') || text.includes('not allowed') ||
+                   !!document.querySelector('#signup-username-input-validation-error,#signup-username ~ .input-validation-error,.input-field-error');
+        })()");
+        return result == "true";
+    }
+
+    public async Task ClearAndRetype(string id, string newValue) {
+        await tab.EvaluateExpressionAsync(@"(()=>{
+            const el=document.getElementById(" + JsonSerializer.Serialize(id) + @");
+            if(el){
+                const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+                set.call(el,'');
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+                el.focus();
+            }
+        })()");
+        await Task.Delay(200);
+        await TypeField(id, newValue);
     }
 
     public async Task<string> GetArkoseKey() {
