@@ -233,20 +233,19 @@ internal partial class Signup : Form {
                         await chrome.InjectArkoseToken(token2);
                         await Task.Delay(3000);
                     } else {
-                        Log(id,"⚠ Chrome을 클린 모드로 재시작. 캡차를 풀어주세요!");
-                        BeginInvoke(()=>status.Text=$"#{id} 캡차 대기 — Chrome 창에서 풀어주세요!");
+                        // Chrome 안 죽이고 그대로 — 사용자가 직접 캡차 풀기
+                        Log(id,"⚠ Chrome 창에서 캡차를 직접 풀어주세요! (핫스팟 권장)");
+                        BeginInvoke(()=>status.Text=$"#{id} 캡차 대기 — Chrome 창에서 직접 풀어주세요!");
                         System.Media.SystemSounds.Exclamation.Play();
-                        await chrome.RestartClean();
-                        Log(id,"Chrome 창에서 캡차를 풀어주세요. 최대 5분 대기.");
+
+                        // 캡차가 사라질 때까지 대기 (최대 5분)
                         for(int cw=0;cw<300;cw++){
                             if(stopped||closing)return;
-                            await Task.Delay(1000);
+                            await Task.Delay(2000);
                             if(!chrome.IsChromeAlive){Log(id,"Chrome이 닫혔습니다.");return;}
+                            if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
+                            try{if(!await chrome.HasCaptcha()){Log(id,"캡차 통과!");break;}}catch{}
                         }
-                        Log(id,"CDP 재연결 중...");
-                        await chrome.RestartWithDebug();
-                        await Task.Delay(2000);
-                        if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
                     }
                     break;
                 }
