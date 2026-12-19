@@ -213,7 +213,7 @@ internal sealed class NativeChrome : IDisposable {
                 new Input { type = 1, scan = ch, keyboardFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP }
             };
             SendInput(2, inputs, Marshal.SizeOf<Input>());
-            await Task.Delay(delayMs + Random.Shared.Next(-20, 30));
+            await Task.Delay(Math.Max(1, delayMs + Random.Shared.Next(-20, 30)));
         }
     }
 
