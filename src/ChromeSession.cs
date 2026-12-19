@@ -46,7 +46,7 @@ internal sealed partial class EdgeSession {
             @"Microsoft\Edge\Application\msedge.exe")).FirstOrDefault(File.Exists);
         if(path==null)throw new FileNotFoundException("Microsoft Edge을 설치한 뒤 다시 열어 주세요.");
 
-        var userDataDir=Path.Combine(Path.GetTempPath(),"SignupHelper_"+Guid.NewGuid().ToString("N")[..8]);
+        var userDataDir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VxnqrSignup","EdgeProfile");
         var debugPort=FindFreePort();
 
         edgeProcess=Process.Start(new ProcessStartInfo{
