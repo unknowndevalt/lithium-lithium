@@ -225,6 +225,11 @@ internal sealed class ChromeSession : IAsyncDisposable {
         })()");
     }
 
+    public async Task Screenshot(string path) {
+        if (!Open) return;
+        await tab.ScreenshotAsync(path);
+    }
+
     public async ValueTask DisposeAsync() {
         var prev = browser;
         tab = null; browser = null;

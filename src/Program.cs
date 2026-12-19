@@ -175,9 +175,24 @@ internal partial class Signup : Form {
             await chrome.TypeField("signup-password",pass);
             await Task.Delay(500);
 
+            // 가입 전 스크린샷
+            try {
+                var ssDir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop),"VxnqrScreenshots");
+                Directory.CreateDirectory(ssDir);
+                await chrome.Screenshot(Path.Combine(ssDir,$"before_{id}.png"));
+                Log(id,"스크린샷: 바탕화면/VxnqrScreenshots/before_"+id+".png");
+            } catch(Exception ex){Log(id,$"스크린샷 실패: {ex.Message}");}
+
             Log(id,"가입 버튼 클릭...");
             await chrome.ClickSignup();
-            await Task.Delay(3000);
+            await Task.Delay(5000);
+
+            // 가입 후 스크린샷
+            try {
+                var ssDir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop),"VxnqrScreenshots");
+                await chrome.Screenshot(Path.Combine(ssDir,$"after_{id}.png"));
+                Log(id,"스크린샷: 바탕화면/VxnqrScreenshots/after_"+id+".png");
+            } catch {}
 
             // 약관 + 캡차 통합 처리
             for(int w=0;w<40;w++){
