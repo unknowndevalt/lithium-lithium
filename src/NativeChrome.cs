@@ -42,7 +42,7 @@ internal sealed class NativeChrome : IDisposable {
     delegate bool EnumWindowsProc(nint h, nint param);
 
     [StructLayout(LayoutKind.Sequential)]
-    struct RECT { public int Left, Top, Right, Bottom; }
+    public struct RECT { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Explicit, Size = 40)]
     struct Input {
