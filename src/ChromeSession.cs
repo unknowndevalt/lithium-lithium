@@ -1,10 +1,16 @@
 using PuppeteerSharp;
+using System.Diagnostics;
+using System.Net.Sockets;
 using System.Text.Json;
 
 internal sealed class ChromeSession : IAsyncDisposable {
     IBrowser browser;
     IPage tab;
+    Process chromeProcess;
+    string profileDir;
+    int debugPort;
     public bool Open => tab is { IsClosed:false } && browser is { IsConnected:true };
+    public bool Connected => browser is { IsConnected:true };
     public event Action Navigated;
     public event Action Closed;
     public Func<bool> Cancelled = () => false;
@@ -20,27 +26,36 @@ internal sealed class ChromeSession : IAsyncDisposable {
             ?? throw new FileNotFoundException("Google Chrome을 설치한 뒤 다시 열어 주세요.");
     }
 
+    static int FindFreePort() {
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
     public async Task Start(int sessionId) {
         if (Open) return;
         await DisposeAsync();
 
-        var profileDir = Path.Combine(
+        profileDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "VxnqrSignup", $"ChromeProfile_{sessionId}");
         Directory.CreateDirectory(profileDir);
+        debugPort = FindFreePort();
 
-        browser = await Puppeteer.LaunchAsync(new LaunchOptions {
-            ExecutablePath = FindChrome(),
-            Headless = true,
-            DefaultViewport = new ViewPortOptions { Width = 1280, Height = 800 },
-            Args = new[] {
+        // Chrome을 Process.Start로 직접 실행 — CDP 감지 최소화
+        chromeProcess = Process.Start(new ProcessStartInfo {
+            FileName = FindChrome(),
+            Arguments = string.Join(" ", new[] {
+                $"--remote-debugging-port={debugPort}",
+                $"--user-data-dir=\"{profileDir}\"",
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-background-networking",
                 "--disable-sync",
                 "--disable-component-update",
                 "--disable-default-apps",
-                "--disable-extensions",
                 "--disable-popup-blocking",
                 "--disable-prompt-on-repost",
                 "--disable-hang-monitor",
@@ -48,14 +63,57 @@ internal sealed class ChromeSession : IAsyncDisposable {
                 "--metrics-recording-only",
                 "--no-service-autorun",
                 "--lang=ko-KR",
-                $"--user-data-dir={profileDir}"
-            }
+                "--window-size=1280,800",
+                "about:blank"
+            }),
+            UseShellExecute = false
+        });
+
+        // 디버깅 포트 대기
+        for (int i = 0; i < 60; i++) {
+            await Task.Delay(500);
+            try {
+                using var tcp = new TcpClient();
+                await tcp.ConnectAsync(System.Net.IPAddress.Loopback, debugPort);
+                break;
+            } catch { if (i >= 59) throw new TimeoutException("Chrome 디버깅 포트 연결 실패"); }
+        }
+
+        await Connect();
+    }
+
+    async Task Connect() {
+        browser = await Puppeteer.ConnectAsync(new ConnectOptions {
+            BrowserURL = $"http://127.0.0.1:{debugPort}",
+            DefaultViewport = null
         });
 
         tab = (await browser.PagesAsync()).FirstOrDefault() ?? await browser.NewPageAsync();
-        await tab.SetUserAgentAsync("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         tab.FrameNavigatedNewDocument += (_, e) => { if (e.Frame == tab.MainFrame) { Interlocked.Increment(ref page); Navigated?.Invoke(); } };
         tab.Close += (_, _) => Closed?.Invoke();
+    }
+
+    /// <summary>CDP 연결 해제 — 브라우저는 그대로 열려있음</summary>
+    public async Task Disconnect() {
+        if (browser != null) {
+            try { browser.Disconnect(); } catch {}
+        }
+        tab = null;
+        browser = null;
+    }
+
+    /// <summary>CDP 재연결 — 브라우저가 살아있으면 다시 연결</summary>
+    public async Task Reconnect() {
+        if (Connected) return;
+        // 포트 열려있는지 확인
+        for (int i = 0; i < 20; i++) {
+            try {
+                using var tcp = new TcpClient();
+                await tcp.ConnectAsync(System.Net.IPAddress.Loopback, debugPort);
+                break;
+            } catch { await Task.Delay(500); }
+        }
+        await Connect();
     }
 
     public async Task Navigate(string url) {
@@ -141,10 +199,6 @@ internal sealed class ChromeSession : IAsyncDisposable {
                 const boxes=[...document.querySelectorAll('input[type=checkbox],[role=checkbox]')]
                     .filter(e=>!e.querySelector('input'));
                 if(boxes.length!==6)return 'review';
-                const labels=['필수및선택적약관을포함한모든약관에동의합니다',
-                    '사용자계약의이용약관을검토했고이에동의하며개인정보처리방침을인정합니다',
-                    '개인정보의제삼자제공에동의합니다','개인정보국외이전에동의합니다',
-                    '필수개인정보의수집및처리에동의합니다','선택적개인정보의수집및처리에동의합니다'];
                 for(let j=1;j<=4;j++){
                     const box=boxes[j];
                     const checked=box.matches('input')?box.checked:box.getAttribute('aria-checked')==='true';
@@ -167,37 +221,6 @@ internal sealed class ChromeSession : IAsyncDisposable {
         throw new TimeoutException("약관 처리 시간 초과");
     }
 
-    public async Task<string> GetArkoseKey() {
-        var key = await Eval(@"(()=>{
-            const el=document.querySelector('[data-public-key],[data-pkey]');
-            if(el) return el.getAttribute('data-public-key')||el.getAttribute('data-pkey');
-            const scripts=[...document.querySelectorAll('script')];
-            for(const s of scripts){
-                const m=s.textContent.match(/publicKey[\x27\x22:\s]*[\x27\x22]([\w-]+)/);
-                if(m)return m[1];
-            }
-            const iframes=[...document.querySelectorAll('iframe[src*=arkoselabs],iframe[src*=funcaptcha]')];
-            for(const f of iframes){
-                const m=f.src.match(/pk=([\w-]+)/);
-                if(m)return m[1];
-            }
-            return null;
-        })()");
-        return JsonSerializer.Deserialize<string>(key);
-    }
-
-    public async Task InjectArkoseToken(string token) {
-        var safeToken = JsonSerializer.Serialize(token);
-        await tab.EvaluateExpressionAsync(@"(()=>{
-            const t=" + safeToken + @";
-            const cb=window.__arkoseCallback||window.ArkoseEnforcement?.callback;
-            if(typeof cb==='function')cb({token:t});
-            document.querySelectorAll('input[name=fc-token],input[id*=captcha],input[name*=captcha]')
-                .forEach(el=>{el.value=t;el.dispatchEvent(new Event('change',{bubbles:true}));});
-            document.querySelectorAll('iframe[src*=arkoselabs],iframe[src*=funcaptcha]').forEach(f=>f.remove());
-        })()");
-    }
-
     public async Task<bool> IsOnSignupPage() {
         var result = await Eval("location.origin==='https://www.roblox.com' && /createaccount/i.test(location.pathname) && !!document.getElementById('signup-button')");
         return result == "true";
@@ -216,13 +239,19 @@ internal sealed class ChromeSession : IAsyncDisposable {
         return result == "true";
     }
 
+    /// <summary>Chrome 프로세스가 아직 살아있는지</summary>
+    public bool IsChromeAlive => chromeProcess is { HasExited: false };
+
     public async ValueTask DisposeAsync() {
         var prev = browser;
         tab = null;
         browser = null;
         if (prev != null) {
-            try { await prev.CloseAsync(); } catch {}
-            try { await prev.DisposeAsync(); } catch {}
+            try { prev.Disconnect(); } catch {}
+        }
+        if (chromeProcess is { HasExited: false }) {
+            try { chromeProcess.Kill(true); } catch {}
+            chromeProcess = null;
         }
     }
 }

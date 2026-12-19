@@ -8,7 +8,7 @@ internal partial class Signup : Form {
     readonly NumericUpDown quantity=new(){Minimum=1,Maximum=10,Value=1,ReadOnly=true,TextAlign=HorizontalAlignment.Center};
     bool running, stopped, closing;
     readonly TextBox nameBox = new(), password = new() { UseSystemPasswordChar = true };
-    readonly TextBox captchaKey = new() { PlaceholderText = "CapSolver 또는 2Captcha API 키" };
+    readonly TextBox captchaKey = new() { PlaceholderText = "API 키 (비우면 수동 풀이)" };
     readonly ComboBox captchaService = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     readonly Label status = new() { Text="창 수를 정한 뒤 시작을 누르세요.", ForeColor=Color.Aquamarine };
     readonly TextBox logBox = new() { Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.FromArgb(12,18,30), ForeColor=Color.LightSteelBlue, Font=new Font("Consolas",9f) };
@@ -56,7 +56,7 @@ internal partial class Signup : Form {
         var captchaLabel=new Label{Text="캡차 API 키"};
         var serviceLabel=new Label{Text="캡차 서비스"};
         var logLabel=new Label{Text="진행 로그"};
-        var note=new Label{Text="Chrome 헤드리스 모드로 실행됩니다. 화면에 창이 뜨지 않고 백그라운드에서 가입이 진행됩니다. 여러 세션이 동시에 독립 프로필로 실행됩니다.",ForeColor=Color.LightSteelBlue};
+        var note=new Label{Text="Chrome 창이 열리고 자동 입력됩니다. 캡차는 직접 풀거나 API 키를 입력하면 자동 처리됩니다. 세션마다 독립 프로필을 사용합니다.",ForeColor=Color.LightSteelBlue};
         var show=new CheckBox{Text="비밀번호 표시",AutoSize=true};
         show.CheckedChanged+=(_,_)=>password.UseSystemPasswordChar=!show.Checked;
         Button Secondary(string text)=>new Button{Text=text,BackColor=Color.FromArgb(44,60,84),FlatStyle=FlatStyle.Flat};
@@ -144,22 +144,28 @@ internal partial class Signup : Form {
     async Task RunMultiSignup() {
         if(string.IsNullOrWhiteSpace(birthday.Text)||!ValidDate(birthday.Text)){status.Text="생년월일을 YYYY-MM-DD 형식으로 입력하세요.";return;}
         if(birthday.Text.Length>0&&!SaveDate())return;
-        solver.ApiKey=captchaKey.Text.Trim();
-        solver.Service=captchaService.SelectedIndex==0?"capsolver":"2captcha";
-        if(!solver.IsConfigured){status.Text="캡차 API 키를 입력하세요.";return;}
+
+        bool useSolver=solver.IsConfigured;
+        if(useSolver){
+            solver.ApiKey=captchaKey.Text.Trim();
+            solver.Service=captchaService.SelectedIndex==0?"capsolver":"2captcha";
+        }
+
         int count=(int)quantity.Value;
         status.Text=$"{count}개 세션 시작 중...";
-        var tasks=new Task[count];
-        for(int i=0;i<count;i++){
+
+        // 세션을 순차적으로 실행 (수동 캡차는 한 번에 하나씩)
+        for(int i=0;i<count && !stopped;i++){
             int sid=i+1;
             var name=count==1?nameBox.Text.Trim():nameBox.Text.Trim()+Pick("abcdefghijklmnopqrstuvwxyz23456789",4);
-            tasks[i]=RunSession(sid,name,password.Text,birthday.Text);
+            status.Text=$"세션 #{sid}/{count} 진행 중...";
+            await RunSession(sid,name,password.Text,birthday.Text,useSolver);
+            if(i<count-1 && !stopped) Generate(); // 다음 세션 이름 재생성
         }
-        await Task.WhenAll(tasks);
         status.Text=stopped?"중지되었습니다.":"모든 세션 완료.";
     }
 
-    async Task RunSession(int id, string username, string pass, string date) {
+    async Task RunSession(int id, string username, string pass, string date, bool useSolver) {
         await using var chrome=new ChromeSession();
         chrome.Cancelled=()=>stopped||closing;
         try {
@@ -181,16 +187,46 @@ internal partial class Signup : Form {
             Log(id,"가입 버튼 클릭...");
             await chrome.ClickSignup();
 
+            // 캡차 대기
             await Task.Delay(3000);
             if(await chrome.HasCaptcha()){
-                Log(id,"캡차 감지 — 풀이 요청 중...");
-                var pk=await chrome.GetArkoseKey();
-                if(string.IsNullOrEmpty(pk))pk="A2A14B1D-1AF3-C791-9BBC-EE33CC7A0A6F";
-                Log(id,$"Arkose 키: {pk[..Math.Min(8,pk.Length)]}... 대기 중...");
-                var token=await solver.SolveArkose(pk,Url,()=>stopped||closing);
-                Log(id,"토큰 수신 — 주입...");
-                await chrome.InjectArkoseToken(token);
-                await Task.Delay(3000);
+                if(useSolver){
+                    Log(id,"캡차 감지 — API 풀이 요청 중...");
+                    var pk=await chrome.GetArkoseKey();
+                    if(string.IsNullOrEmpty(pk))pk="A2A14B1D-1AF3-C791-9BBC-EE33CC7A0A6F";
+                    var token=await solver.SolveArkose(pk,Url,()=>stopped||closing);
+                    Log(id,"토큰 수신 — 주입...");
+                    await chrome.InjectArkoseToken(token);
+                    await Task.Delay(3000);
+                } else {
+                    // CDP 끊고 수동 풀이 대기
+                    Log(id,"⚠ 캡차 감지 — CDP 연결 해제. Chrome 창에서 직접 캡차를 풀어주세요!");
+                    BeginInvoke(()=>status.Text=$"#{id} 캡차 대기 중 — Chrome 창에서 직접 풀어주세요!");
+                    System.Media.SystemSounds.Exclamation.Play();
+
+                    await chrome.Disconnect();
+
+                    // 사용자가 캡차를 풀 때까지 대기 (최대 5분)
+                    for(int w=0;w<300;w++){
+                        if(stopped||closing)return;
+                        await Task.Delay(1000);
+
+                        // Chrome 프로세스가 아직 살아있는지만 확인 (CDP 없이)
+                        if(!chrome.IsChromeAlive){Log(id,"Chrome이 닫혔습니다.");return;}
+                    }
+
+                    // CDP 재연결
+                    Log(id,"CDP 재연결 중...");
+                    await chrome.Reconnect();
+                    await Task.Delay(1000);
+
+                    // 캡차가 아직 있는지 확인
+                    if(await chrome.HasCaptcha()){
+                        Log(id,"캡차가 아직 풀리지 않았습니다.");
+                        return;
+                    }
+                    Log(id,"캡차 통과!");
+                }
             }
 
             // 약관
