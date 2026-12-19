@@ -179,25 +179,20 @@ internal partial class Signup : Form {
             await chrome.ClickSignup();
             await Task.Delay(3000);
 
-            // 약관 처리
-            for(int w=0;w<20;w++){
-                if(stopped)return;
-                await Task.Delay(1500);
-                if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
-                var body=await chrome.Eval("document.body.innerText.replace(/\\s/g,'')");
-                if(JsonSerializer.Deserialize<string>(body).Contains("동의필요")){
-                    Log(id,"약관 동의 처리...");
-                    await chrome.HandleConsent();
-                    Log(id,"약관 완료.");
-                    break;
-                }
-            }
-
-            // 약관 후 캡차 처리
-            for(int w=0;w<60;w++){
+            // 약관 + 캡차 통합 처리
+            for(int w=0;w<40;w++){
                 if(stopped)return;
                 await Task.Delay(2000);
                 if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
+
+                // 현재 상태 로그
+                try {
+                    var pageTitle=await chrome.Eval("document.title");
+                    var pageUrl=await chrome.Eval("location.pathname");
+                    if(w%5==0) Log(id,$"대기 중... 타이틀={JsonSerializer.Deserialize<string>(pageTitle)} 경로={JsonSerializer.Deserialize<string>(pageUrl)}");
+                } catch {}
+
+                // 캡차 체크
                 if(await chrome.HasCaptcha()){
                     Log(id,"캡차 감지 — 풀이 요청 중...");
                     var pk=await chrome.GetArkoseKey();
@@ -212,16 +207,21 @@ internal partial class Signup : Form {
                         Log(id,$"캡차 풀이 실패: {ex.Message}");
                         return;
                     }
-                    break;
+                    continue;
                 }
+
+                // 약관 체크
+                try {
+                    var body=await chrome.Eval("document.body.innerText.replace(/\\s/g,'')");
+                    if(JsonSerializer.Deserialize<string>(body).Contains("동의필요")){
+                        Log(id,"약관 동의 처리...");
+                        await chrome.HandleConsent();
+                        Log(id,"약관 완료.");
+                        continue;
+                    }
+                } catch {}
             }
 
-            // 최종 확인
-            for(int w=0;w<15;w++){
-                if(stopped)return;
-                await Task.Delay(2000);
-                if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
-            }
             Log(id,"결과 확인 불가.");
         }catch(OperationCanceledException){Log(id,"중지됨.");}
         catch(Exception ex){Log(id,$"오류: {ex.Message}");}
