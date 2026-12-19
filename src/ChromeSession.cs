@@ -189,7 +189,7 @@ internal sealed class ChromeSession : IAsyncDisposable {
         await tab.EvaluateExpressionAsync("document.getElementById(" + JsonSerializer.Serialize(id) + ")?.focus()");
         await Task.Delay(100);
 
-        int rate = Random.Shared.Next(600, 801);
+        int rate = Random.Shared.Next(450, 601);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < text.Length; i++) {
             if (Cancelled()) throw new OperationCanceledException();

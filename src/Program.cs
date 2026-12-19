@@ -177,13 +177,20 @@ internal partial class Signup : Form {
 
             Log(id,"생년월일 입력...");
             await chrome.SetDate(date);
-            await Task.Delay(200);
+            await Task.Delay(300);
             Log(id,$"사용자 이름: {username}");
             await chrome.TypeField("signup-username",username);
-            await Task.Delay(200);
+            await Task.Delay(500);
             Log(id,"비밀번호 입력...");
             await chrome.TypeField("signup-password",pass);
-            await Task.Delay(200);
+            await Task.Delay(500);
+
+            // 입력값 검증
+            var verify=await chrome.Eval("document.getElementById('signup-username')?.value?.length+','+document.getElementById('signup-password')?.value?.length");
+            var lengths=JsonSerializer.Deserialize<string>(verify).Split(',');
+            Log(id,$"입력 확인: 이름 {lengths[0]}자, 비밀번호 {lengths[1]}자");
+            if(lengths[0]=="0"||lengths[1]=="0"){Log(id,"입력값이 비어있습니다. 다시 시도하세요.");return;}
+
             Log(id,"가입 버튼 클릭...");
             await chrome.ClickSignup();
 
