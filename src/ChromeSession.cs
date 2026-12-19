@@ -9,6 +9,21 @@ internal sealed partial class EdgeSession {
     Process edgeProcess;
     public bool Open => tab is { IsClosed:false } && browser is { IsConnected:true };
     public Process BrowserProcess => edgeProcess ?? browser?.Process;
+    HashSet<uint> edgePids=new();
+    void RefreshEdgePids() {
+        edgePids.Clear();
+        try {
+            foreach(var p in Process.GetProcessesByName("msedge"))
+                edgePids.Add((uint)p.Id);
+        } catch {}
+        if(edgeProcess is { HasExited:false })
+            edgePids.Add((uint)edgeProcess.Id);
+    }
+    public bool IsEdgePid(uint pid) {
+        if(edgePids.Contains(pid))return true;
+        RefreshEdgePids();
+        return edgePids.Contains(pid);
+    }
     public event Action Navigated;
     public event Action Closed;
 
@@ -73,6 +88,7 @@ internal sealed partial class EdgeSession {
             DefaultViewport=null
         });
 
+        RefreshEdgePids();
         var active=(await browser.PagesAsync()).FirstOrDefault() ?? await browser.NewPageAsync();
 
         // 스텔스 패치 — ConnectAsync에서는 자동화 플래그가 없으므로 최소한만

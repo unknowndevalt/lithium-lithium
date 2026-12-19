@@ -11,7 +11,7 @@ internal sealed partial class EdgeSession {
     void CheckWindowRelaxed() {
         var handle=GetForegroundWindow();
         GetWindowThreadProcessId(handle,out var pid);
-        if(!Open || Cancelled() || handle==0 || BrowserProcess?.Id!=pid ||
+        if(!Open || Cancelled() || handle==0 || !IsEdgePid(pid) ||
             new[]{1,2,16,17,18,27,91,92}.Any(k=>GetAsyncKeyState(k)<0))
             throw new OperationCanceledException("Foreground changed");
     }
@@ -28,7 +28,7 @@ internal sealed partial class EdgeSession {
                 var fg=GetForegroundWindow();
                 if(fg!=0 && fg!=boundWindow){
                     GetWindowThreadProcessId(fg,out var fgPid);
-                    if(BrowserProcess?.Id==fgPid)
+                    if(IsEdgePid((uint)fgPid))
                         root=await Task.Run(()=>AutomationElement.FromHandle(fg));
                 }
             } catch {}

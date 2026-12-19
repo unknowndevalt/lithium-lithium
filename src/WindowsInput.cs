@@ -34,7 +34,7 @@ internal sealed partial class EdgeSession {
     public async Task<bool> WaitForFocus(){
         for(int i=0;i<40 && !Cancelled() && Open;i++){
             GetWindowThreadProcessId(GetForegroundWindow(),out var owner);
-            if(owner==BrowserProcess?.Id && await ExecuteScriptAsync("document.hasFocus() && !document.hidden")=="true")return true;
+            if(IsEdgePid(owner) && await ExecuteScriptAsync("document.hasFocus() && !document.hidden")=="true")return true;
             await Task.Delay(250);
         }
         return false;
@@ -42,7 +42,7 @@ internal sealed partial class EdgeSession {
     void CheckWindow() {
         var handle=GetForegroundWindow();
         GetWindowThreadProcessId(handle,out var pid);
-        if(!Open || Cancelled() || handle==0 || BrowserProcess?.Id!=pid ||
+        if(!Open || Cancelled() || handle==0 || !IsEdgePid(pid) ||
             (boundWindow!=0 && boundWindow!=handle) || new[]{1,2,16,17,18,27,91,92}.Any(k=>GetAsyncKeyState(k)<0))
             throw new OperationCanceledException("Foreground changed");
         boundWindow=handle;
