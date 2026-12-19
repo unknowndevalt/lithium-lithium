@@ -177,13 +177,13 @@ internal partial class Signup : Form {
 
             Log(id,"생년월일 입력...");
             await chrome.SetDate(date);
-            await Task.Delay(500);
+            await Task.Delay(200);
             Log(id,$"사용자 이름: {username}");
             await chrome.TypeField("signup-username",username);
-            await Task.Delay(700);
+            await Task.Delay(200);
             Log(id,"비밀번호 입력...");
             await chrome.TypeField("signup-password",pass);
-            await Task.Delay(600);
+            await Task.Delay(200);
             Log(id,"가입 버튼 클릭...");
             await chrome.ClickSignup();
 
@@ -255,7 +255,40 @@ internal partial class Signup : Form {
                 }
             }
 
-            for(int w=0;w<20;w++){
+            // 약관 후 캡차 or 완료 대기
+            for(int w=0;w<30;w++){
+                if(stopped)return;
+                await Task.Delay(2000);
+                if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
+                if(await chrome.HasCaptcha()){
+                    Log(id,"⚠ 약관 후 캡차 감지!");
+                    if(useSolver){
+                        var pk2=await chrome.GetArkoseKey();
+                        if(string.IsNullOrEmpty(pk2))pk2="A2A14B1D-1AF3-C791-9BBC-EE33CC7A0A6F";
+                        var token2=await solver.SolveArkose(pk2,Url,()=>stopped||closing);
+                        await chrome.InjectArkoseToken(token2);
+                        await Task.Delay(3000);
+                    } else {
+                        Log(id,"⚠ Chrome을 클린 모드로 재시작. 캡차를 풀어주세요!");
+                        BeginInvoke(()=>status.Text=$"#{id} 캡차 대기 — Chrome 창에서 풀어주세요!");
+                        System.Media.SystemSounds.Exclamation.Play();
+                        await chrome.RestartClean();
+                        Log(id,"Chrome 창에서 캡차를 풀어주세요. 최대 5분 대기.");
+                        for(int cw=0;cw<300;cw++){
+                            if(stopped||closing)return;
+                            await Task.Delay(1000);
+                            if(!chrome.IsChromeAlive){Log(id,"Chrome이 닫혔습니다.");return;}
+                        }
+                        Log(id,"CDP 재연결 중...");
+                        await chrome.RestartWithDebug();
+                        await Task.Delay(2000);
+                        if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}
+                    }
+                    break;
+                }
+            }
+            // 최종
+            for(int fw=0;fw<10;fw++){
                 if(stopped)return;
                 await Task.Delay(2000);
                 if(await chrome.IsSignupComplete()){Log(id,"✓ 가입 성공!");BeginInvoke(()=>status.Text=$"#{id} 성공: {username}");return;}

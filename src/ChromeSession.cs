@@ -180,7 +180,7 @@ internal sealed class ChromeSession : IAsyncDisposable {
                 el.dispatchEvent(new Event('input',{bubbles:true}));
                 el.dispatchEvent(new Event('change',{bubbles:true}));
             })()");
-            await Task.Delay(Random.Shared.Next(400, 800));
+            await Task.Delay(Random.Shared.Next(150, 300));
         }
     }
 
@@ -189,12 +189,12 @@ internal sealed class ChromeSession : IAsyncDisposable {
         await tab.EvaluateExpressionAsync("document.getElementById(" + JsonSerializer.Serialize(id) + ")?.focus()");
         await Task.Delay(100);
 
-        int rate = Random.Shared.Next(250, 351);
+        int rate = Random.Shared.Next(600, 801);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < text.Length; i++) {
             if (Cancelled()) throw new OperationCanceledException();
             int wait = (int)Math.Round((i + 1) * 60000.0 / rate - timer.Elapsed.TotalMilliseconds);
-            await Task.Delay(Math.Max(80, wait));
+            await Task.Delay(Math.Max(30, wait));
 
             var ch = text[i].ToString();
             var args = JsonSerializer.Serialize(new[] { id, text[..i], ch, i == text.Length - 1 ? "true" : "false" });
